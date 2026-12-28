@@ -1,16 +1,46 @@
 {
-  "name": "LEONIDA MAP — GTA 6",
-  "short_name": "Leonida",
+  "id": "./",
+  "name": "LEONIDA MAP — Карта GTA 6",
+  "short_name": "Leonida Map",
+  "description": "Интерактивная карта GTA 6 (Леонида): 6 131 меток, каталог 274 авто, чеклист 100%, калькулятор финалов и 62 чит-кода.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#07090f",
   "theme_color": "#07090f",
+  "categories": ["games", "navigation", "utilities"],
   "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

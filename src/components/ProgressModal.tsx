@@ -26,6 +26,7 @@ import { GistSyncConfig, SyncServerInfo } from '../types/sync';
 import { createPrivateGist, loadGistConfig, saveGistConfig, syncWithGist } from '../utils/gistSync';
 import { exportBackupJson, parseImportedBackup } from '../utils/storage';
 import { LeonidaSyncApi } from '../utils/syncClient';
+import { PwaInstallState } from '../utils/usePwaInstall';
 
 interface ProgressModalProps {
   open: boolean;
@@ -33,6 +34,7 @@ interface ProgressModalProps {
   lang: Lang;
   dataset: NormalizedDataset;
   sync: LeonidaSyncApi;
+  pwa?: PwaInstallState;
   onResetCollected: () => void;
   onFlyToCustomPin: (pin: CustomPin) => void;
   onDeleteCustomPin: (id: string) => void;
@@ -46,6 +48,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
   lang,
   dataset,
   sync,
+  pwa,
   onResetCollected,
   onFlyToCustomPin,
   onDeleteCustomPin,
@@ -394,6 +397,53 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* PWA Install App Card */}
+              {pwa && (
+                <div className="pwa-install-card">
+                  <div className="pwa-install-info">
+                    <div className="section-label">
+                      {lang === 'ru' ? 'Веб-приложение (PWA)' : 'Install as App (PWA)'}
+                    </div>
+                    {pwa.isStandalone ? (
+                      <p className="custom-pin-tip pwa-installed-ok">
+                        ✓{' '}
+                        {lang === 'ru'
+                          ? 'Установлено и запущено как отдельное приложение.'
+                          : 'Installed and running in standalone app mode.'}
+                      </p>
+                    ) : pwa.canPrompt ? (
+                      <p className="custom-pin-tip">
+                        {lang === 'ru'
+                          ? 'Установите карту как отдельное приложение без адресной строки (работает с кэшем на ПК и телефоне).'
+                          : 'Install the map as a standalone fullscreen app on desktop or mobile.'}
+                      </p>
+                    ) : pwa.isIos ? (
+                      <p className="custom-pin-tip">
+                        {lang === 'ru'
+                          ? 'На iPhone/iPad в Safari: нажмите кнопку «Поделиться» (↑) внизу → «На экран „Домой“».'
+                          : 'On iPhone/iPad Safari: tap Share (↑) → "Add to Home Screen".'}
+                      </p>
+                    ) : (
+                      <p className="custom-pin-tip">
+                        {lang === 'ru'
+                          ? 'В Chrome / Edge: нажмите иконку установки в адресной строке (или меню ⋮ → «Установить приложение»).'
+                          : 'In Chrome / Edge: click the Install icon in the address bar (or menu ⋮ → "Install app").'}
+                      </p>
+                    )}
+                  </div>
+                  {pwa.canPrompt && (
+                    <button
+                      type="button"
+                      className="btn-pwa-install"
+                      onClick={() => void pwa.install()}
+                    >
+                      <Download size={15} />
+                      <span>{lang === 'ru' ? 'Установить' : 'Install'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Multi-Profile Manager */}
               <div className="profiles-section">

@@ -4600,3 +4600,65 @@ button {
     display: none;
   }
 }
+
+/* PWA Install Button & Card */
+.hud-install-pill {
+  height: 46px;
+  padding: 0 13px;
+  border-radius: 14px;
+  background: rgba(34, 211, 238, 0.16);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(34, 211, 238, 0.52);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  color: #e0f2fe;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hud-install-pill:hover {
+  background: rgba(34, 211, 238, 0.26);
+  border-color: var(--accent-cyan);
+}
+
+.pwa-install-card {
+  flex-shrink: 0;
+  padding: 13px;
+  border-radius: 15px;
+  background: rgba(34, 211, 238, 0.06);
+  border: 1px solid rgba(34, 211, 238, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pwa-install-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pwa-installed-ok {
+  color: #6ee7b7 !important;
+  font-weight: 600;
+}
+
+.btn-pwa-install {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 11px;
+  background: var(--accent-cyan);
+  color: #04131a;
+  font-weight: 800;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}

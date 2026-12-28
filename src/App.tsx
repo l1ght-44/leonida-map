@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CheckSquare,
   Contrast,
+  Download,
   Eye,
   EyeOff,
   Gamepad2,
@@ -52,6 +53,7 @@ import { applyPresetToFilter, createInitialFilterState, PRESETS } from './utils/
 import { loadSettings, saveSettings } from './utils/storage';
 import { useLeonidaSync } from './utils/syncClient';
 import { buildOptimalRoute } from './utils/tsp';
+import { usePwaInstall } from './utils/usePwaInstall';
 
 type AppTab = 'map' | 'vehicles' | 'checklist' | 'endings' | 'cheats';
 
@@ -142,8 +144,9 @@ export const App: React.FC = () => {
     };
   });
 
-  // Real-Time PC <-> Phone CRDT Sync Engine
+  // Real-Time PC <-> Phone CRDT Sync Engine & PWA Install Hook
   const sync = useLeonidaSync(isMobile);
+  const pwa = usePwaInstall();
 
   // UI Overlays state
   const [searchOpen, setSearchOpen] = useState(false);
@@ -680,8 +683,20 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {/* Right: Inline Theme Switcher + Lang + Live Sync/Progress */}
+            {/* Right: Inline Theme Switcher + Lang + Install + Live Sync/Progress */}
             <div className="desktop-cmd-right">
+              {pwa.canPrompt && (
+                <button
+                  type="button"
+                  className="hud-install-pill"
+                  onClick={() => void pwa.install()}
+                  title={lang === 'ru' ? 'Установить как приложение на ПК' : 'Install as Desktop App'}
+                >
+                  <Download size={15} />
+                  <span>{lang === 'ru' ? 'Установить' : 'Install'}</span>
+                </button>
+              )}
+
               {activeTab === 'map' && (
                 <div className="inline-theme-pill" role="group" aria-label="Map theme">
                   <button
@@ -1080,6 +1095,7 @@ export const App: React.FC = () => {
         lang={lang}
         dataset={dataset}
         sync={sync}
+        pwa={pwa}
         onResetCollected={sync.resetCurrentProfile}
         onFlyToCustomPin={(pin) => {
           const mp = customPinToMapPoint(pin);
