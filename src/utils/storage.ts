@@ -14,6 +14,8 @@ export interface PersistedSettings {
   hideCollected: boolean;
   showRegions: boolean;
   mobileTopOffset: number;
+  mobileTopHidden?: boolean;
+  mobileSideHidden?: boolean;
 }
 
 export function loadCollectedSet(): Set<string> {
@@ -82,6 +84,8 @@ export function loadSettings(): PersistedSettings {
     hideCollected: false,
     showRegions: true,
     mobileTopOffset: 38,
+    mobileTopHidden: false,
+    mobileSideHidden: false,
   };
   try {
     const raw = localStorage.getItem(KEYS.SETTINGS);

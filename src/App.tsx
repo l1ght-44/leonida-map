@@ -3,6 +3,8 @@ import {
   Car,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
   Contrast,
   Download,
   Eye,
@@ -131,6 +133,12 @@ export const App: React.FC = () => {
   const [mobileTopOffset, setMobileTopOffset] = useState<number>(
     initialSettings.mobileTopOffset ?? 38,
   );
+  const [mobileTopHidden, setMobileTopHidden] = useState<boolean>(
+    Boolean(initialSettings.mobileTopHidden),
+  );
+  const [mobileSideHidden, setMobileSideHidden] = useState<boolean>(
+    Boolean(initialSettings.mobileSideHidden),
+  );
   const [uiZoom, setUiZoom] = useState<number>(initialHash.uiZoom ?? 12);
   const [activeTab, setActiveTab] = useState<AppTab>(initialHash.tab ?? 'map');
 
@@ -251,8 +259,19 @@ export const App: React.FC = () => {
       hideCollected: filters.hideCollected,
       showRegions: filters.showRegions,
       mobileTopOffset,
+      mobileTopHidden,
+      mobileSideHidden,
     });
-  }, [lang, theme, filters.clustering, filters.hideCollected, filters.showRegions, mobileTopOffset]);
+  }, [
+    lang,
+    theme,
+    filters.clustering,
+    filters.hideCollected,
+    filters.showRegions,
+    mobileTopOffset,
+    mobileTopHidden,
+    mobileSideHidden,
+  ]);
 
   // Keyboard shortcut Ctrl+K / Cmd+K for search
   useEffect(() => {
@@ -552,7 +571,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="leonida-app-shell"
+      className={`leonida-app-shell ${isMobile && activeTab === 'map' && mobileTopHidden ? 'top-collapsed' : ''}`}
       style={{ '--custom-camera-offset': `${mobileTopOffset}px` } as React.CSSProperties}
     >
       {/* Mobile Camera Cutout Dark Vignette */}
@@ -757,43 +776,69 @@ export const App: React.FC = () => {
             </div>
           </header>
         ) : activeTab === 'map' ? (
-          <header className="top-hud-bar mobile-map-bar">
-            <button
-              type="button"
-              className={`hud-btn-filters ${filterOpen ? 'active' : ''}`}
-              onClick={() => setFilterOpen((v) => !v)}
-              aria-label={lang === 'ru' ? 'Фильтры' : 'Filters'}
-            >
-              <SlidersHorizontal size={18} />
-              <span className="hud-count-badge">{visiblePoints.length}</span>
-            </button>
+          mobileTopHidden ? (
+            <div className="mobile-top-reveal-row">
+              <button
+                type="button"
+                className="mobile-top-reveal-pill"
+                onClick={() => setMobileTopHidden(false)}
+                aria-label={lang === 'ru' ? 'Показать верхнее меню' : 'Show top menu'}
+              >
+                <ChevronDown size={17} />
+                <span>{lang === 'ru' ? 'Меню' : 'Menu'}</span>
+                <span className="hud-count-badge">{visiblePoints.length}</span>
+                <span className={`sync-dot status-${sync.syncStatus}`} />
+              </button>
+            </div>
+          ) : (
+            <header className="top-hud-bar mobile-map-bar">
+              <button
+                type="button"
+                className={`hud-btn-filters ${filterOpen ? 'active' : ''}`}
+                onClick={() => setFilterOpen((v) => !v)}
+                aria-label={lang === 'ru' ? 'Фильтры' : 'Filters'}
+              >
+                <SlidersHorizontal size={18} />
+                <span className="hud-count-badge">{visiblePoints.length}</span>
+              </button>
 
-            <button
-              type="button"
-              className="hud-search-trigger"
-              onClick={() => setSearchOpen(true)}
-              aria-label={lang === 'ru' ? 'Поиск по карте' : 'Search map'}
-            >
-              <Search size={17} className="hud-search-icon" />
-              <span className="hud-search-placeholder">
-                {lang === 'ru' ? 'Поиск меток, авто, кодов...' : 'Search map...'}
-              </span>
-            </button>
+              <button
+                type="button"
+                className="hud-search-trigger"
+                onClick={() => setSearchOpen(true)}
+                aria-label={lang === 'ru' ? 'Поиск по карте' : 'Search map'}
+              >
+                <Search size={17} className="hud-search-icon" />
+                <span className="hud-search-placeholder">
+                  {lang === 'ru' ? 'Поиск меток, авто, кодов...' : 'Search map...'}
+                </span>
+              </button>
 
-            <button
-              type="button"
-              className="hud-progress-pill"
-              onClick={() => {
-                setProgressInitialTab('sync');
-                setProgressOpen(true);
-              }}
-              aria-label="Sync and progress"
-            >
-              <span className={`sync-dot status-${sync.syncStatus}`} />
-              <CheckCircle2 size={16} color="#10b981" />
-              <span>{sync.collected.size}</span>
-            </button>
-          </header>
+              <button
+                type="button"
+                className="hud-progress-pill"
+                onClick={() => {
+                  setProgressInitialTab('sync');
+                  setProgressOpen(true);
+                }}
+                aria-label="Sync and progress"
+              >
+                <span className={`sync-dot status-${sync.syncStatus}`} />
+                <CheckCircle2 size={16} color="#10b981" />
+                <span>{sync.collected.size}</span>
+              </button>
+
+              <button
+                type="button"
+                className="hud-collapse-top-btn"
+                onClick={() => setMobileTopHidden(true)}
+                aria-label={lang === 'ru' ? 'Спрятать верхнее меню' : 'Hide top menu'}
+                title={lang === 'ru' ? 'Спрятать верхнее меню' : 'Hide top menu'}
+              >
+                <ChevronUp size={18} />
+              </button>
+            </header>
+          )
         ) : (
           <header className="top-hud-bar mobile-subpage-bar">
             <div className="mobile-subpage-brand">
@@ -825,7 +870,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Full-Width Drag & Wheel Scrollable Quick Presets (All 12!) */}
-        {activeTab === 'map' && (
+        {activeTab === 'map' && (!isMobile || !mobileTopHidden) && (
           <HorizontalScroller
             className={`quick-chips-scroller ${isMobile ? 'mobile-bleed' : ''}`}
             trackClassName="quick-chips-strip"
@@ -898,86 +943,137 @@ export const App: React.FC = () => {
           className={`thumb-fab-stack ${fabElevated ? 'elevated' : ''} ui-overlay`}
           aria-label="Map controls"
         >
-          <button
-            type="button"
-            className={`fab-btn ${layersOpen ? 'active' : ''}`}
-            onClick={() => setLayersOpen((v) => !v)}
-            title={
-              lang === 'ru'
-                ? 'Слои, режим карты и отступ под камеру'
-                : 'Map Layers & Camera Offset'
-            }
-            aria-label="Map Layers"
-          >
-            <Layers size={20} />
-          </button>
-
-          <button
-            type="button"
-            className={`fab-btn ${filters.hideAllTemp ? 'warn' : ''}`}
-            onClick={() => handleUpdateFilter({ hideAllTemp: !filters.hideAllTemp })}
-            title={
-              lang === 'ru'
-                ? 'Временно скрыть / показать все метки'
-                : 'Toggle markers visibility'
-            }
-            aria-label="Toggle pins"
-          >
-            {filters.hideAllTemp ? <EyeOff size={20} /> : <Eye size={20} />}
-          </button>
-
-          <button
-            type="button"
-            className={`fab-btn ${routeOpen ? 'active-cyan' : ''}`}
-            onClick={handleToggleRoutePanel}
-            title={lang === 'ru' ? 'Кратчайший маршрут сбора (TSP)' : 'Optimal Route (TSP)'}
-            aria-label="Route Planner"
-          >
-            <Route size={20} />
-          </button>
-
-          <button
-            type="button"
-            className="fab-btn"
-            onClick={() => {
-              const c = mapRef.current?.getCenter() ?? { lat: -132, lng: 160 };
-              setPendingCustomCoords(c);
-            }}
-            title={lang === 'ru' ? 'Добавить мою метку' : 'Add personal pin'}
-            aria-label="Add personal pin"
-          >
-            <MapPinPlus size={20} />
-          </button>
-
-          <button
-            type="button"
-            className="fab-btn mono-text"
-            onClick={() => mapRef.current?.resetViceCity()}
-            title={lang === 'ru' ? 'Перелететь в Вайс-Сити' : 'Fly to Vice City'}
-          >
-            VC
-          </button>
-
-          {(!isMobile || !fabElevated) && (
-            <div className="zoom-pill-group">
+          {(!isMobile || !mobileSideHidden) && (
+            <>
               <button
                 type="button"
-                className="zoom-step-btn"
-                onClick={() => mapRef.current?.zoomIn()}
-                aria-label="Zoom in"
+                className={`fab-btn ${layersOpen ? 'active' : ''}`}
+                onClick={() => setLayersOpen((v) => !v)}
+                title={
+                  lang === 'ru'
+                    ? 'Слои, режим карты и отступ под камеру'
+                    : 'Map Layers & Camera Offset'
+                }
+                aria-label="Map Layers"
               >
-                <Plus size={18} />
+                <Layers size={20} />
               </button>
-              <span className="zoom-level-readout">Z{uiZoom}</span>
+
+              {!isMobile && (
+                <button
+                  type="button"
+                  className={`fab-btn ${filters.hideAllTemp ? 'warn' : ''}`}
+                  onClick={() => handleUpdateFilter({ hideAllTemp: !filters.hideAllTemp })}
+                  title={
+                    lang === 'ru'
+                      ? 'Временно скрыть / показать все метки'
+                      : 'Toggle markers visibility'
+                  }
+                  aria-label="Toggle pins"
+                >
+                  {filters.hideAllTemp ? <EyeOff size={20} /> : <Eye size={20} />}
+                </button>
+              )}
+
               <button
                 type="button"
-                className="zoom-step-btn"
-                onClick={() => mapRef.current?.zoomOut()}
-                aria-label="Zoom out"
+                className={`fab-btn ${routeOpen ? 'active-cyan' : ''}`}
+                onClick={handleToggleRoutePanel}
+                title={lang === 'ru' ? 'Кратчайший маршрут сбора (TSP)' : 'Optimal Route (TSP)'}
+                aria-label="Route Planner"
               >
-                <Minus size={18} />
+                <Route size={20} />
               </button>
-            </div>
+
+              <button
+                type="button"
+                className="fab-btn"
+                onClick={() => {
+                  const c = mapRef.current?.getCenter() ?? { lat: -132, lng: 160 };
+                  setPendingCustomCoords(c);
+                }}
+                title={lang === 'ru' ? 'Добавить мою метку' : 'Add personal pin'}
+                aria-label="Add personal pin"
+              >
+                <MapPinPlus size={20} />
+              </button>
+
+              <button
+                type="button"
+                className="fab-btn mono-text"
+                onClick={() => mapRef.current?.resetViceCity()}
+                title={lang === 'ru' ? 'Перелететь в Вайс-Сити' : 'Fly to Vice City'}
+              >
+                VC
+              </button>
+
+              {(!isMobile || !fabElevated) && (
+                <div className="zoom-pill-group">
+                  <button
+                    type="button"
+                    className="zoom-step-btn"
+                    onClick={() => mapRef.current?.zoomIn()}
+                    aria-label="Zoom in"
+                  >
+                    <Plus size={18} />
+                  </button>
+                  <span className="zoom-level-readout">Z{uiZoom}</span>
+                  <button
+                    type="button"
+                    className="zoom-step-btn"
+                    onClick={() => mapRef.current?.zoomOut()}
+                    aria-label="Zoom out"
+                  >
+                    <Minus size={18} />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* On mobile: "Hide pins" is ALWAYS visible + button to expand/collapse the side stack */}
+          {isMobile && (
+            <>
+              <button
+                type="button"
+                className={`fab-btn ${filters.hideAllTemp ? 'warn' : ''}`}
+                onClick={() => handleUpdateFilter({ hideAllTemp: !filters.hideAllTemp })}
+                title={
+                  lang === 'ru'
+                    ? 'Временно скрыть / показать все метки'
+                    : 'Toggle markers visibility'
+                }
+                aria-label="Toggle pins"
+              >
+                {filters.hideAllTemp ? <EyeOff size={20} /> : <Eye size={20} />}
+              </button>
+
+              <button
+                type="button"
+                className={`fab-btn side-toggle-btn ${mobileSideHidden ? 'collapsed' : 'active'}`}
+                onClick={() => setMobileSideHidden((v) => !v)}
+                aria-label={
+                  mobileSideHidden
+                    ? lang === 'ru'
+                      ? 'Открыть боковое меню'
+                      : 'Open side menu'
+                    : lang === 'ru'
+                      ? 'Свернуть боковое меню'
+                      : 'Collapse side menu'
+                }
+                title={
+                  mobileSideHidden
+                    ? lang === 'ru'
+                      ? 'Открыть боковое меню'
+                      : 'Open side menu'
+                    : lang === 'ru'
+                      ? 'Свернуть боковое меню'
+                      : 'Collapse side menu'
+                }
+              >
+                {mobileSideHidden ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+              </button>
+            </>
           )}
         </div>
       )}

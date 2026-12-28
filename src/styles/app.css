@@ -4662,3 +4662,75 @@ button {
   gap: 6px;
   flex-shrink: 0;
 }
+
+/* Mobile Collapsible Top Menu & Side Menu Controls */
+.hud-collapse-top-btn {
+  width: 40px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--bg-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.hud-collapse-top-btn:active {
+  transform: scale(0.94);
+  color: #ffffff;
+}
+
+.mobile-top-reveal-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  pointer-events: none;
+}
+
+.mobile-top-reveal-pill {
+  pointer-events: auto;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--bg-glass-heavy);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.mobile-top-reveal-pill:active {
+  transform: scale(0.95);
+}
+
+.fab-btn.side-toggle-btn {
+  background: rgba(16, 22, 38, 0.94);
+  border-color: var(--border-strong);
+}
+
+.fab-btn.side-toggle-btn.collapsed {
+  border-color: rgba(34, 211, 238, 0.55);
+  color: var(--accent-cyan);
+}
+
+@media (max-width: 959px) {
+  .mobile-map-bar {
+    gap: 6px;
+  }
+
+  .leonida-app-shell.top-collapsed .beacon-toast,
+  .leonida-app-shell.top-collapsed .route-bar-card {
+    top: calc(var(--mobile-safe-top) + 54px);
+  }
+}
