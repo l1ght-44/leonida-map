@@ -1,0 +1,1106 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Car,
+  CheckCircle2,
+  CheckSquare,
+  Contrast,
+  Eye,
+  EyeOff,
+  Gamepad2,
+  GitBranch,
+  Layers,
+  Map as MapIcon,
+  MapPinPlus,
+  Minus,
+  Monitor,
+  Moon,
+  Plus,
+  Route,
+  Search,
+  SlidersHorizontal,
+  Smartphone,
+  Sun,
+  X,
+} from 'lucide-react';
+import { CheatsView } from './components/CheatsView';
+import { ChecklistView } from './components/ChecklistView';
+import { CustomPinModal } from './components/CustomPinModal';
+import { EndingsView } from './components/EndingsView';
+import { FilterSheet } from './components/FilterSheet';
+import { HorizontalScroller } from './components/HorizontalScroller';
+import { LayersPopover } from './components/LayersPopover';
+import { LeonidaMapHandle, LeonidaMapView } from './components/LeonidaMapView';
+import { MarkerSheet } from './components/MarkerSheet';
+import { ProgressModal } from './components/ProgressModal';
+import { RouteBar } from './components/RouteBar';
+import { SearchSheet } from './components/SearchSheet';
+import { VehiclesView } from './components/VehiclesView';
+import { CompletionMilestone } from './data/checklistData';
+import { PinTapPayload } from './map/canvasPinsLayer';
+import {
+  CustomPin,
+  FilterState,
+  Lang,
+  MapPoint,
+  MapTheme,
+  NormalizedDataset,
+  RawRegion,
+  ScaleOverlayState,
+} from './types/map';
+import { customPinToMapPoint, loadLeonidaDataset } from './utils/dataLoader';
+import { applyPresetToFilter, createInitialFilterState, PRESETS } from './utils/presets';
+import { loadSettings, saveSettings } from './utils/storage';
+import { useLeonidaSync } from './utils/syncClient';
+import { buildOptimalRoute } from './utils/tsp';
+
+type AppTab = 'map' | 'vehicles' | 'checklist' | 'endings' | 'cheats';
+
+function useIsMobile(breakpoint = 960): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < breakpoint : false,
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < breakpoint);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [breakpoint]);
+
+  return isMobile;
+}
+
+interface ParsedHash {
+  lat?: number;
+  lng?: number;
+  uiZoom?: number;
+  pointUid?: string;
+  tab?: AppTab;
+}
+
+function parseUrlHash(): ParsedHash {
+  try {
+    const raw = window.location.hash.replace(/^#/, '');
+    if (!raw) return {};
+    const params = new URLSearchParams(raw);
+    const z = params.get('z');
+    const lat = params.get('lat');
+    const lng = params.get('lng');
+    const p = params.get('p');
+    const t = params.get('tab');
+
+    const out: ParsedHash = {};
+    if (z !== null && Number.isFinite(Number(z))) out.uiZoom = Number(z);
+    if (lat !== null && Number.isFinite(Number(lat))) out.lat = Number(lat);
+    if (lng !== null && Number.isFinite(Number(lng))) out.lng = Number(lng);
+    if (p) out.pointUid = p;
+    if (
+      t === 'map' ||
+      t === 'vehicles' ||
+      t === 'checklist' ||
+      t === 'endings' ||
+      t === 'cheats'
+    ) {
+      out.tab = t;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export const App: React.FC = () => {
+  const isMobile = useIsMobile(960);
+  const mapRef = useRef<LeonidaMapHandle | null>(null);
+
+  const initialHash = useMemo(() => parseUrlHash(), []);
+  const viewRef = useRef<{ lat: number; lng: number; uiZoom: number }>({
+    lat: initialHash.lat ?? -132,
+    lng: initialHash.lng ?? 160,
+    uiZoom: initialHash.uiZoom ?? 12,
+  });
+  const hashRestoredRef = useRef(false);
+
+  const [dataset, setDataset] = useState<NormalizedDataset | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const initialSettings = useMemo(() => loadSettings(), []);
+  const [lang, setLang] = useState<Lang>(initialSettings.lang);
+  const [theme, setTheme] = useState<MapTheme>(initialSettings.theme);
+  const [mobileTopOffset, setMobileTopOffset] = useState<number>(
+    initialSettings.mobileTopOffset ?? 38,
+  );
+  const [uiZoom, setUiZoom] = useState<number>(initialHash.uiZoom ?? 12);
+  const [activeTab, setActiveTab] = useState<AppTab>(initialHash.tab ?? 'map');
+
+  const [filters, setFilters] = useState<FilterState>(() => {
+    const base = createInitialFilterState();
+    return {
+      ...base,
+      clustering: initialSettings.clustering,
+      hideCollected: initialSettings.hideCollected,
+      showRegions: initialSettings.showRegions,
+    };
+  });
+
+  // Real-Time PC <-> Phone CRDT Sync Engine
+  const sync = useLeonidaSync(isMobile);
+
+  // UI Overlays state
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [progressOpen, setProgressOpen] = useState(false);
+  const [progressInitialTab, setProgressInitialTab] = useState<'sync' | 'progress'>('sync');
+  const [pendingCustomCoords, setPendingCustomCoords] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+
+  // Selected Marker & Nearby stack
+  const [selectedPoint, setSelectedPoint] = useState<MapPoint | null>(null);
+  const [nearbyPoints, setNearbyPoints] = useState<MapPoint[]>([]);
+
+  // TSP Route Planner state
+  const [routeOpen, setRouteOpen] = useState(false);
+  const [routeMaxStops, setRouteMaxStops] = useState(30);
+  const [routePoints, setRoutePoints] = useState<MapPoint[]>([]);
+  const [routeMeters, setRouteMeters] = useState(0);
+  const [routeStep, setRouteStep] = useState(0);
+
+  // Scale comparison GTA V / GTA IV
+  const [scaleOverlay, setScaleOverlay] = useState<ScaleOverlayState>({
+    gtaV: false,
+    gtaIV: false,
+    opacity: 0.62,
+    gtaVCenter: [-132, 160],
+    gtaIVCenter: [-135, 118],
+  });
+
+  // Load dataset
+  useEffect(() => {
+    let cancelled = false;
+    loadLeonidaDataset()
+      .then((data) => {
+        if (!cancelled) setDataset(data);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : 'Ошибка загрузки карты');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Write URL hash helper
+  const updateUrlHash = useCallback(
+    (lat: number, lng: number, z: number, pointUid: string | null, tab: AppTab) => {
+      const params = new URLSearchParams();
+      params.set('z', String(Math.round(z)));
+      params.set('lat', lat.toFixed(2));
+      params.set('lng', lng.toFixed(2));
+      if (pointUid) params.set('p', pointUid);
+      if (tab !== 'map') params.set('tab', tab);
+      const nextHash = `#${params.toString()}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+    },
+    [],
+  );
+
+  // Restore selected marker from URL hash once dataset loads
+  useEffect(() => {
+    if (!dataset || hashRestoredRef.current) return;
+    hashRestoredRef.current = true;
+    if (initialHash.pointUid) {
+      const found =
+        dataset.pointByUid.get(initialHash.pointUid) ??
+        sync.customPins
+          .map(customPinToMapPoint)
+          .find((p) => p.uid === initialHash.pointUid);
+      if (found) {
+        setSelectedPoint(found);
+        setNearbyPoints([found]);
+      }
+    }
+  }, [dataset, initialHash.pointUid, sync.customPins]);
+
+  // Keep URL hash synced when selected marker or tab changes
+  useEffect(() => {
+    if (!dataset) return;
+    updateUrlHash(
+      viewRef.current.lat,
+      viewRef.current.lng,
+      viewRef.current.uiZoom,
+      selectedPoint?.uid ?? null,
+      activeTab,
+    );
+  }, [dataset, selectedPoint?.uid, activeTab, updateUrlHash]);
+
+  // Persist settings
+  useEffect(() => {
+    saveSettings({
+      lang,
+      theme,
+      clustering: filters.clustering,
+      hideCollected: filters.hideCollected,
+      showRegions: filters.showRegions,
+      mobileTopOffset,
+    });
+  }, [lang, theme, filters.clustering, filters.hideCollected, filters.showRegions, mobileTopOffset]);
+
+  // Keyboard shortcut Ctrl+K / Cmd+K for search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setActiveTab('map');
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Merge dataset points + custom personal pins
+  const allPoints = useMemo(() => {
+    if (!dataset) return [];
+    if (sync.customPins.length === 0) return dataset.points;
+    return [...sync.customPins.map(customPinToMapPoint), ...dataset.points];
+  }, [dataset, sync.customPins]);
+
+  // Filtered points for rendering on Canvas
+  const visiblePoints = useMemo(() => {
+    if (!dataset || filters.hideAllTemp) return [];
+
+    const out: MapPoint[] = [];
+    let includedSelected = false;
+
+    for (let i = 0; i < allPoints.length; i++) {
+      const p = allPoints[i];
+      if (selectedPoint && p.uid === selectedPoint.uid) {
+        out.push(p);
+        includedSelected = true;
+        continue;
+      }
+
+      if (p.kind === 'custom') {
+        if (!filters.showCustom) continue;
+      } else if (p.kind === 'curated') {
+        if (!filters.showCurated) continue;
+      } else if (p.kind === 'code') {
+        if (!filters.showCodes) continue;
+      } else {
+        if (!filters.enabledCats.has(p.catId)) continue;
+      }
+
+      if (filters.hideCollected && sync.collected.has(p.uid)) continue;
+      if (filters.onlyNight && !p.isNight) continue;
+      if (filters.onlyMissable && !p.isMissable) continue;
+
+      out.push(p);
+    }
+
+    if (selectedPoint && !includedSelected) {
+      out.push(selectedPoint);
+    }
+
+    return out;
+  }, [dataset, allPoints, filters, sync.collected, selectedPoint]);
+
+  const uncollectedCandidates = useMemo(
+    () => visiblePoints.filter((p) => !sync.collected.has(p.uid)),
+    [visiblePoints, sync.collected],
+  );
+
+  const handleApplyPreset = useCallback(
+    (presetId: string) => {
+      if (!dataset) return;
+      setFilters((prev) => applyPresetToFilter(presetId, dataset, prev));
+    },
+    [dataset],
+  );
+
+  const handleToggleCategory = useCallback((catId: number) => {
+    setFilters((prev) => {
+      const next = new Set(prev.enabledCats);
+      if (next.has(catId)) next.delete(catId);
+      else next.add(catId);
+      return {
+        ...prev,
+        enabledCats: next,
+        hideAllTemp: false,
+        activePresets: new Set(),
+      };
+    });
+  }, []);
+
+  const handleToggleGroup = useCallback(
+    (groupId: number) => {
+      if (!dataset) return;
+      const grp = dataset.groups.find((g) => g.id === groupId);
+      if (!grp) return;
+
+      setFilters((prev) => {
+        const next = new Set(prev.enabledCats);
+        const allEnabled = grp.categories.every((c) => next.has(c.id));
+        for (const c of grp.categories) {
+          if (allEnabled) next.delete(c.id);
+          else next.add(c.id);
+        }
+        return {
+          ...prev,
+          enabledCats: next,
+          hideAllTemp: false,
+          activePreset: null,
+        };
+      });
+    },
+    [dataset],
+  );
+
+  const handleUpdateFilter = useCallback((patch: Partial<FilterState>) => {
+    setFilters((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleSelectFromCanvas = useCallback((payload: PinTapPayload) => {
+    setSelectedPoint(payload.point);
+    setNearbyPoints(payload.nearby);
+  }, []);
+
+  const handleJumpToPoint = useCallback((pt: MapPoint, zoom?: number) => {
+    setActiveTab('map');
+    setSelectedPoint(pt);
+    setNearbyPoints([pt]);
+    setTimeout(() => {
+      mapRef.current?.flyToPoint(pt.lat, pt.lng, zoom ?? 6);
+    }, 30);
+  }, []);
+
+  const handleShowPointByUid = useCallback(
+    (pointUid: string) => {
+      if (!dataset) return;
+      const pt =
+        dataset.pointByUid.get(pointUid) ??
+        sync.customPins.map(customPinToMapPoint).find((p) => p.uid === pointUid);
+      if (pt) {
+        handleJumpToPoint(pt, 6);
+      }
+    },
+    [dataset, sync.customPins, handleJumpToPoint],
+  );
+
+  const handleFilterMilestoneOnMap = useCallback((ms: CompletionMilestone) => {
+    setFilters((prev) => ({
+      ...prev,
+      enabledCats: new Set(ms.catIds),
+      showCurated: ms.kind === 'curated',
+      showCodes: ms.kind === 'codes',
+      hideAllTemp: false,
+      activePresets: new Set(),
+    }));
+    setActiveTab('map');
+    setFilterOpen(false);
+  }, []);
+
+  const handleSelectRegion = useCallback((reg: RawRegion) => {
+    setActiveTab('map');
+    mapRef.current?.flyToPoint(reg.lat, reg.lng, reg.tier === 1 ? 5 : 6);
+  }, []);
+
+  const handleViewMoveEnd = useCallback(
+    (lat: number, lng: number, z: number) => {
+      viewRef.current = { lat, lng, uiZoom: z };
+      updateUrlHash(lat, lng, z, selectedPoint?.uid ?? null, activeTab);
+    },
+    [selectedPoint?.uid, activeTab, updateUrlHash],
+  );
+
+  // TSP Route Building
+  const rebuildRoute = useCallback(
+    (stopsLimit = routeMaxStops) => {
+      const center = mapRef.current?.getCenter() ?? { lat: -132, lng: 160 };
+      const res = buildOptimalRoute(
+        uncollectedCandidates,
+        center.lat,
+        center.lng,
+        stopsLimit,
+      );
+      setRoutePoints(res.ordered);
+      setRouteMeters(res.totalMeters);
+      setRouteStep(0);
+      if (res.ordered.length > 0) {
+        setSelectedPoint(res.ordered[0]);
+        setNearbyPoints([res.ordered[0]]);
+        mapRef.current?.flyToPoint(res.ordered[0].lat, res.ordered[0].lng, 6);
+      }
+    },
+    [uncollectedCandidates, routeMaxStops],
+  );
+
+  const handleToggleRoutePanel = () => {
+    if (routeOpen) {
+      setRouteOpen(false);
+      setRoutePoints([]);
+      setRouteMeters(0);
+    } else {
+      setRouteOpen(true);
+      rebuildRoute(routeMaxStops);
+    }
+  };
+
+  const handleRouteStepTo = (idx: number) => {
+    if (idx < 0 || idx >= routePoints.length) return;
+    setRouteStep(idx);
+    const pt = routePoints[idx];
+    setSelectedPoint(pt);
+    setNearbyPoints([pt]);
+    mapRef.current?.flyToPoint(pt.lat, pt.lng, 6);
+  };
+
+  const handleRouteCollectAndNext = () => {
+    const cur = routePoints[routeStep];
+    if (!cur) return;
+    if (!sync.collected.has(cur.uid)) {
+      sync.toggleCollected(cur.uid);
+    }
+    if (routeStep + 1 < routePoints.length) {
+      handleRouteStepTo(routeStep + 1);
+    }
+  };
+
+  // Custom Pins handlers
+  const handleCreateCustomPin = (title: string, note: string, color: string) => {
+    if (!pendingCustomCoords) return;
+    const newPin: CustomPin = {
+      id: `${Date.now().toString(36)}`,
+      lat: pendingCustomCoords.lat,
+      lng: pendingCustomCoords.lng,
+      title,
+      note,
+      color,
+      createdAt: Date.now(),
+    };
+    sync.addOrUpdateCustomPin(newPin);
+    setPendingCustomCoords(null);
+    const mp = customPinToMapPoint(newPin);
+    setSelectedPoint(mp);
+    setNearbyPoints([mp]);
+  };
+
+  const handleDeleteCustomPin = (id: string) => {
+    sync.deleteCustomPin(id);
+    if (selectedPoint?.uid === `u_${id}`) {
+      setSelectedPoint(null);
+    }
+  };
+
+  const handleAcceptBeacon = () => {
+    const b = sync.incomingBeacon;
+    if (!b || !dataset) return;
+    const found =
+      dataset.pointByUid.get(b.pointUid) ??
+      sync.customPins.map(customPinToMapPoint).find((p) => p.uid === b.pointUid);
+    if (found) {
+      handleJumpToPoint(found, 6);
+    } else {
+      setActiveTab('map');
+      mapRef.current?.flyToPoint(b.lat, b.lng, 6);
+    }
+    sync.dismissBeacon();
+  };
+
+  if (loadError) {
+    return (
+      <div className="app-loading-screen">
+        <div className="error-card">
+          <h1>LEONIDA MAP</h1>
+          <p>{loadError}</p>
+          <button type="button" onClick={() => window.location.reload()}>
+            Повторить загрузку
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!dataset) {
+    return (
+      <div className="app-loading-screen">
+        <div className="loader-spinner" />
+        <div className="loader-brand">LEONIDA // GTA VI</div>
+        <div className="loader-sub">Загрузка 6 131 меток и слоёв карты...</div>
+      </div>
+    );
+  }
+
+  const navItems: { id: AppTab; ru: string; en: string; icon: React.ReactNode }[] = [
+    { id: 'map', ru: 'Карта', en: 'Map', icon: <MapIcon size={17} /> },
+    { id: 'vehicles', ru: 'Авто', en: 'Cars', icon: <Car size={17} /> },
+    { id: 'checklist', ru: '100%', en: '100%', icon: <CheckSquare size={17} /> },
+    { id: 'endings', ru: 'Финал', en: 'Endings', icon: <GitBranch size={17} /> },
+    { id: 'cheats', ru: 'Читы', en: 'Cheats', icon: <Gamepad2 size={17} /> },
+  ];
+
+  const activeTabMeta = navItems.find((n) => n.id === activeTab) || navItems[0];
+  const fabElevated = isMobile && (Boolean(selectedPoint) || routeOpen);
+
+  return (
+    <div
+      className="leonida-app-shell"
+      style={{ '--custom-camera-offset': `${mobileTopOffset}px` } as React.CSSProperties}
+    >
+      {/* Mobile Camera Cutout Dark Vignette */}
+      <div className="mobile-camera-shield" aria-hidden="true" />
+
+      {/* Main Interactive Map (Always Mounted for 0ms Tab Switch) */}
+      <LeonidaMapView
+        ref={mapRef}
+        theme={theme}
+        lang={lang}
+        points={visiblePoints}
+        regions={dataset.regions}
+        showRegions={filters.showRegions}
+        collected={sync.collected}
+        selectedUid={selectedPoint?.uid ?? null}
+        routePoints={routePoints}
+        clustering={filters.clustering}
+        isMobile={isMobile}
+        initialView={
+          initialHash.lat !== undefined && initialHash.lng !== undefined
+            ? {
+                lat: initialHash.lat,
+                lng: initialHash.lng,
+                uiZoom: initialHash.uiZoom ?? 12,
+              }
+            : undefined
+        }
+        scaleOverlay={scaleOverlay}
+        onUpdateScaleCenter={(which, center) =>
+          setScaleOverlay((prev) =>
+            which === 'gtaV' ? { ...prev, gtaVCenter: center } : { ...prev, gtaIVCenter: center },
+          )
+        }
+        onSelectPoint={handleSelectFromCanvas}
+        onEmptyTap={() => {
+          if (isMobile && selectedPoint) {
+            setSelectedPoint(null);
+          }
+        }}
+        onRequestCustomPin={(lat, lng) => setPendingCustomCoords({ lat, lng })}
+        onZoomChange={setUiZoom}
+        onViewMoveEnd={handleViewMoveEnd}
+      />
+
+      {/* Incoming Device Beacon Toast */}
+      {sync.incomingBeacon && (
+        <div className="beacon-toast ui-overlay" role="status">
+          <span className="beacon-icon">
+            {sync.incomingBeacon.senderDevice === 'mobile' ? (
+              <Smartphone size={17} />
+            ) : (
+              <Monitor size={17} />
+            )}
+          </span>
+          <div className="beacon-text">
+            <span className="beacon-label">
+              {sync.incomingBeacon.senderDevice === 'mobile'
+                ? lang === 'ru'
+                  ? 'С телефона'
+                  : 'From Phone'
+                : lang === 'ru'
+                  ? 'С ПК'
+                  : 'From PC'}
+            </span>
+            <strong className="beacon-title">{sync.incomingBeacon.title}</strong>
+          </div>
+          <button type="button" className="btn-beacon-show" onClick={handleAcceptBeacon}>
+            {lang === 'ru' ? 'Показать' : 'Show'}
+          </button>
+          <button
+            type="button"
+            className="btn-beacon-close"
+            onClick={sync.dismissBeacon}
+            aria-label="Dismiss"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
+      {/* Full-Width Desktop Command Bar / Mobile Safe-Area Top HUD */}
+      <div className="top-hud-container ui-overlay">
+        {!isMobile ? (
+          <header className="top-hud-bar desktop-command-bar">
+            {/* Left: 5-Tab Desktop Navigation */}
+            <nav className="desktop-nav-dock" aria-label="Main sections">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`desktop-nav-btn ${activeTab === item.id ? 'active' : ''}`}
+                  onClick={() => setActiveTab(item.id)}
+                >
+                  {item.icon}
+                  <span>{lang === 'ru' ? item.ru : item.en}</span>
+                </button>
+              ))}
+            </nav>
+
+            {/* Center: Map Filters + Wide Search (on Map tab) */}
+            {activeTab === 'map' && (
+              <div className="desktop-cmd-center">
+                <button
+                  type="button"
+                  className={`hud-btn-filters ${filterOpen ? 'active' : ''}`}
+                  onClick={() => setFilterOpen((v) => !v)}
+                  aria-label={lang === 'ru' ? 'Фильтры' : 'Filters'}
+                >
+                  <SlidersHorizontal size={18} />
+                  <span>{lang === 'ru' ? 'Фильтры' : 'Filters'}</span>
+                  <span className="hud-count-badge">{visiblePoints.length}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="hud-search-trigger"
+                  onClick={() => setSearchOpen(true)}
+                  aria-label={lang === 'ru' ? 'Поиск по карте' : 'Search map'}
+                >
+                  <Search size={17} className="hud-search-icon" />
+                  <span className="hud-search-placeholder">
+                    {lang === 'ru'
+                      ? 'Поиск меток, авто, кодов, районов...'
+                      : 'Search markers, cars, codes, districts...'}
+                  </span>
+                  <kbd className="hud-kbd">Ctrl K</kbd>
+                </button>
+              </div>
+            )}
+
+            {/* Right: Inline Theme Switcher + Lang + Live Sync/Progress */}
+            <div className="desktop-cmd-right">
+              {activeTab === 'map' && (
+                <div className="inline-theme-pill" role="group" aria-label="Map theme">
+                  <button
+                    type="button"
+                    className={theme === 'noir' ? 'active' : ''}
+                    onClick={() => setTheme('noir')}
+                    title="NOIR"
+                  >
+                    <Contrast size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className={theme === 'night' ? 'active' : ''}
+                    onClick={() => setTheme('night')}
+                    title="NIGHT"
+                  >
+                    <Moon size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className={theme === 'day' ? 'active' : ''}
+                    onClick={() => setTheme('day')}
+                    title="DAY"
+                  >
+                    <Sun size={15} />
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="hud-lang-pill"
+                onClick={() => setLang((l) => (l === 'ru' ? 'en' : 'ru'))}
+                title="Switch Language"
+              >
+                {lang.toUpperCase()}
+              </button>
+
+              <button
+                type="button"
+                className="hud-progress-pill"
+                onClick={() => {
+                  setProgressInitialTab('sync');
+                  setProgressOpen(true);
+                }}
+                title={
+                  lang === 'ru'
+                    ? 'Синхронизация ПК ↔ Телефон и прогресс'
+                    : 'PC ↔ Phone Sync & Progress'
+                }
+              >
+                <span className={`sync-dot status-${sync.syncStatus}`} />
+                <CheckCircle2 size={17} color="#10b981" />
+                <span>
+                  {sync.collected.size} <small>/ {dataset.points.length}</small>
+                </span>
+              </button>
+            </div>
+          </header>
+        ) : activeTab === 'map' ? (
+          <header className="top-hud-bar mobile-map-bar">
+            <button
+              type="button"
+              className={`hud-btn-filters ${filterOpen ? 'active' : ''}`}
+              onClick={() => setFilterOpen((v) => !v)}
+              aria-label={lang === 'ru' ? 'Фильтры' : 'Filters'}
+            >
+              <SlidersHorizontal size={18} />
+              <span className="hud-count-badge">{visiblePoints.length}</span>
+            </button>
+
+            <button
+              type="button"
+              className="hud-search-trigger"
+              onClick={() => setSearchOpen(true)}
+              aria-label={lang === 'ru' ? 'Поиск по карте' : 'Search map'}
+            >
+              <Search size={17} className="hud-search-icon" />
+              <span className="hud-search-placeholder">
+                {lang === 'ru' ? 'Поиск меток, авто, кодов...' : 'Search map...'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="hud-progress-pill"
+              onClick={() => {
+                setProgressInitialTab('sync');
+                setProgressOpen(true);
+              }}
+              aria-label="Sync and progress"
+            >
+              <span className={`sync-dot status-${sync.syncStatus}`} />
+              <CheckCircle2 size={16} color="#10b981" />
+              <span>{sync.collected.size}</span>
+            </button>
+          </header>
+        ) : (
+          <header className="top-hud-bar mobile-subpage-bar">
+            <div className="mobile-subpage-brand">
+              {activeTabMeta.icon}
+              <span>{lang === 'ru' ? activeTabMeta.ru : activeTabMeta.en}</span>
+            </div>
+            <div className="mobile-subpage-right">
+              <button
+                type="button"
+                className="hud-lang-pill sm"
+                onClick={() => setLang((l) => (l === 'ru' ? 'en' : 'ru'))}
+              >
+                {lang.toUpperCase()}
+              </button>
+              <button
+                type="button"
+                className="hud-progress-pill sm"
+                onClick={() => {
+                  setProgressInitialTab('sync');
+                  setProgressOpen(true);
+                }}
+              >
+                <span className={`sync-dot status-${sync.syncStatus}`} />
+                <CheckCircle2 size={15} color="#10b981" />
+                <span>{sync.collected.size}</span>
+              </button>
+            </div>
+          </header>
+        )}
+
+        {/* Full-Width Drag & Wheel Scrollable Quick Presets (All 12!) */}
+        {activeTab === 'map' && (
+          <HorizontalScroller
+            className={`quick-chips-scroller ${isMobile ? 'mobile-bleed' : ''}`}
+            trackClassName="quick-chips-strip"
+            ariaLabel="Quick map presets"
+          >
+            {PRESETS.map((chip) => {
+              const isEmpty =
+                filters.enabledCats.size === 0 && !filters.showCurated && !filters.showCodes;
+              const active =
+                !filters.hideAllTemp &&
+                (chip.id === 'none' ? isEmpty : filters.activePresets.has(chip.id));
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  className={`quick-preset-chip ${active ? 'active' : ''}`}
+                  onClick={() => handleApplyPreset(chip.id)}
+                >
+                  {chip.accent && (
+                    <span
+                      className="chip-dot"
+                      style={{ backgroundColor: chip.accent }}
+                    />
+                  )}
+                  <span>{lang === 'ru' ? chip.ru : chip.en}</span>
+                </button>
+              );
+            })}
+          </HorizontalScroller>
+        )}
+      </div>
+
+      {/* Sub-Page Workspaces Over Mounted Map */}
+      {activeTab === 'vehicles' && (
+        <VehiclesView
+          lang={lang}
+          vehicles={dataset.catalogVehicles}
+          codes={dataset.garageCodes}
+          collected={sync.collected}
+          onToggleCollected={sync.toggleCollected}
+          onShowOnMap={handleShowPointByUid}
+        />
+      )}
+
+      {activeTab === 'checklist' && (
+        <ChecklistView
+          lang={lang}
+          dataset={dataset}
+          collected={sync.collected}
+          onToggleCollected={sync.toggleCollected}
+          onShowOnMap={handleShowPointByUid}
+          onFilterCategoriesOnMap={handleFilterMilestoneOnMap}
+          onOpenEndings={() => setActiveTab('endings')}
+        />
+      )}
+
+      {activeTab === 'endings' && <EndingsView lang={lang} />}
+
+      {activeTab === 'cheats' && (
+        <CheatsView
+          lang={lang}
+          collected={sync.collected}
+          onToggleCollected={sync.toggleCollected}
+        />
+      )}
+
+      {/* Map-Only Floating Action Stack */}
+      {activeTab === 'map' && (
+        <div
+          className={`thumb-fab-stack ${fabElevated ? 'elevated' : ''} ui-overlay`}
+          aria-label="Map controls"
+        >
+          <button
+            type="button"
+            className={`fab-btn ${layersOpen ? 'active' : ''}`}
+            onClick={() => setLayersOpen((v) => !v)}
+            title={
+              lang === 'ru'
+                ? 'Слои, режим карты и отступ под камеру'
+                : 'Map Layers & Camera Offset'
+            }
+            aria-label="Map Layers"
+          >
+            <Layers size={20} />
+          </button>
+
+          <button
+            type="button"
+            className={`fab-btn ${filters.hideAllTemp ? 'warn' : ''}`}
+            onClick={() => handleUpdateFilter({ hideAllTemp: !filters.hideAllTemp })}
+            title={
+              lang === 'ru'
+                ? 'Временно скрыть / показать все метки'
+                : 'Toggle markers visibility'
+            }
+            aria-label="Toggle pins"
+          >
+            {filters.hideAllTemp ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
+
+          <button
+            type="button"
+            className={`fab-btn ${routeOpen ? 'active-cyan' : ''}`}
+            onClick={handleToggleRoutePanel}
+            title={lang === 'ru' ? 'Кратчайший маршрут сбора (TSP)' : 'Optimal Route (TSP)'}
+            aria-label="Route Planner"
+          >
+            <Route size={20} />
+          </button>
+
+          <button
+            type="button"
+            className="fab-btn"
+            onClick={() => {
+              const c = mapRef.current?.getCenter() ?? { lat: -132, lng: 160 };
+              setPendingCustomCoords(c);
+            }}
+            title={lang === 'ru' ? 'Добавить мою метку' : 'Add personal pin'}
+            aria-label="Add personal pin"
+          >
+            <MapPinPlus size={20} />
+          </button>
+
+          <button
+            type="button"
+            className="fab-btn mono-text"
+            onClick={() => mapRef.current?.resetViceCity()}
+            title={lang === 'ru' ? 'Перелететь в Вайс-Сити' : 'Fly to Vice City'}
+          >
+            VC
+          </button>
+
+          {(!isMobile || !fabElevated) && (
+            <div className="zoom-pill-group">
+              <button
+                type="button"
+                className="zoom-step-btn"
+                onClick={() => mapRef.current?.zoomIn()}
+                aria-label="Zoom in"
+              >
+                <Plus size={18} />
+              </button>
+              <span className="zoom-level-readout">Z{uiZoom}</span>
+              <button
+                type="button"
+                className="zoom-step-btn"
+                onClick={() => mapRef.current?.zoomOut()}
+                aria-label="Zoom out"
+              >
+                <Minus size={18} />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TSP Route Floating Controller */}
+      {activeTab === 'map' && (
+        <RouteBar
+          open={routeOpen}
+          lang={lang}
+          routePoints={routePoints}
+          totalMeters={routeMeters}
+          currentStep={routeStep}
+          maxStops={routeMaxStops}
+          candidateCount={uncollectedCandidates.length}
+          onChangeMaxStops={(stops) => {
+            setRouteMaxStops(stops);
+            rebuildRoute(stops);
+          }}
+          onRebuildRoute={() => rebuildRoute(routeMaxStops)}
+          onStepTo={handleRouteStepTo}
+          onCollectAndNext={handleRouteCollectAndNext}
+          onClose={() => {
+            setRouteOpen(false);
+            setRoutePoints([]);
+          }}
+        />
+      )}
+
+      {/* Filter Drawer (Desktop) / Bottom-Full Sheet (Mobile) */}
+      <FilterSheet
+        open={filterOpen && activeTab === 'map'}
+        isMobile={isMobile}
+        lang={lang}
+        dataset={dataset}
+        filters={filters}
+        collected={sync.collected}
+        customCount={sync.customPins.length}
+        visibleCount={visiblePoints.length}
+        onApplyPreset={handleApplyPreset}
+        onToggleCategory={handleToggleCategory}
+        onToggleGroup={handleToggleGroup}
+        onUpdateFilter={handleUpdateFilter}
+        onClose={() => setFilterOpen(false)}
+      />
+
+      {/* Non-Blocking 3-Snap Mobile Bottom Sheet / Desktop Right Inspector */}
+      {activeTab === 'map' && (
+        <MarkerSheet
+          point={selectedPoint}
+          nearbyPoints={nearbyPoints}
+          lang={lang}
+          isMobile={isMobile}
+          isCollected={selectedPoint ? sync.collected.has(selectedPoint.uid) : false}
+          note={selectedPoint ? sync.notes[selectedPoint.uid] ?? '' : ''}
+          onSelectNearby={(pt) => setSelectedPoint(pt)}
+          onToggleCollected={sync.toggleCollected}
+          onSaveNote={sync.setNote}
+          onDeleteCustomPin={handleDeleteCustomPin}
+          onZoomMax={(pt) => mapRef.current?.flyToPoint(pt.lat, pt.lng, 8)}
+          onSendBeacon={(pt) => sync.sendPointBeacon(pt, lang)}
+          canSendBeacon={sync.syncStatus !== 'offline'}
+          onClose={() => setSelectedPoint(null)}
+        />
+      )}
+
+      {/* Dedicated Mobile 5-Tab Bottom Navigation Bar */}
+      {isMobile && (
+        <nav className="mobile-bottom-nav ui-overlay" aria-label="Bottom navigation">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`mobile-nav-item ${activeTab === item.id ? 'active' : ''}`}
+              onClick={() => setActiveTab(item.id)}
+            >
+              {item.icon}
+              <span>{lang === 'ru' ? item.ru : item.en}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {/* Full Mobile & Desktop Search Sheet */}
+      <SearchSheet
+        open={searchOpen}
+        lang={lang}
+        points={allPoints}
+        regions={dataset.regions}
+        collected={sync.collected}
+        onSelectPoint={(pt) => handleJumpToPoint(pt, 6)}
+        onSelectRegion={handleSelectRegion}
+        onClose={() => setSearchOpen(false)}
+      />
+
+      {/* Layers & Theme Popover */}
+      <LayersPopover
+        open={layersOpen}
+        lang={lang}
+        theme={theme}
+        filters={filters}
+        scaleOverlay={scaleOverlay}
+        mobileTopOffset={mobileTopOffset}
+        onChangeTheme={setTheme}
+        onChangeLang={setLang}
+        onUpdateFilter={handleUpdateFilter}
+        onUpdateScale={(patch) => setScaleOverlay((prev) => ({ ...prev, ...patch }))}
+        onChangeMobileTopOffset={setMobileTopOffset}
+        onClose={() => setLayersOpen(false)}
+      />
+
+      {/* 2-Tab Sync & Personal Progress Modal */}
+      <ProgressModal
+        open={progressOpen}
+        initialTab={progressInitialTab}
+        lang={lang}
+        dataset={dataset}
+        sync={sync}
+        onResetCollected={sync.resetCurrentProfile}
+        onFlyToCustomPin={(pin) => {
+          const mp = customPinToMapPoint(pin);
+          handleJumpToPoint(mp, 6);
+        }}
+        onDeleteCustomPin={handleDeleteCustomPin}
+        onAddCustomPinAtCenter={() => {
+          setActiveTab('map');
+          const c = mapRef.current?.getCenter() ?? { lat: -132, lng: 160 };
+          setPendingCustomCoords(c);
+        }}
+        onClose={() => setProgressOpen(false)}
+      />
+
+      {/* Create Custom Pin Dialog */}
+      <CustomPinModal
+        coords={pendingCustomCoords}
+        lang={lang}
+        onSave={handleCreateCustomPin}
+        onClose={() => setPendingCustomCoords(null)}
+      />
+    </div>
+  );
+};

@@ -1,0 +1,755 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Cloud,
+  Copy,
+  Download,
+  MapPin,
+  Monitor,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Smartphone,
+  Trash2,
+  Upload,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { isLocalProxy } from '../config/assets';
+import { CustomPin, Lang, NormalizedDataset } from '../types/map';
+import { GistSyncConfig, SyncServerInfo } from '../types/sync';
+import { createPrivateGist, loadGistConfig, saveGistConfig, syncWithGist } from '../utils/gistSync';
+import { exportBackupJson, parseImportedBackup } from '../utils/storage';
+import { LeonidaSyncApi } from '../utils/syncClient';
+
+interface ProgressModalProps {
+  open: boolean;
+  initialTab?: 'sync' | 'progress';
+  lang: Lang;
+  dataset: NormalizedDataset;
+  sync: LeonidaSyncApi;
+  onResetCollected: () => void;
+  onFlyToCustomPin: (pin: CustomPin) => void;
+  onDeleteCustomPin: (id: string) => void;
+  onAddCustomPinAtCenter: () => void;
+  onClose: () => void;
+}
+
+export const ProgressModal: React.FC<ProgressModalProps> = ({
+  open,
+  initialTab = 'sync',
+  lang,
+  dataset,
+  sync,
+  onResetCollected,
+  onFlyToCustomPin,
+  onDeleteCustomPin,
+  onAddCustomPinAtCenter,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'sync' | 'progress'>(initialTab);
+  const [serverInfo, setServerInfo] = useState<SyncServerInfo | null>(null);
+  const [infoError, setInfoError] = useState<string | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
+  const [newProfileName, setNewProfileName] = useState('');
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renamingText, setRenamingText] = useState('');
+
+  const [gistOpen, setGistOpen] = useState(!isLocalProxy);
+  const [gistCfg, setGistCfg] = useState<GistSyncConfig>(() => loadGistConfig());
+  const [gistBusy, setGistBusy] = useState(false);
+  const [gistStatus, setGistStatus] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const gistBodyRef = useRef<HTMLDivElement | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    if (gistOpen && gistBodyRef.current) {
+      gistBodyRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [gistOpen]);
+
+  useEffect(() => {
+    if (!open) return;
+    setTab(initialTab);
+    if (!isLocalProxy) {
+      setInfoError(
+        lang === 'ru'
+          ? 'Статический хостинг: синхронизация между ПК и телефоном работает через GitHub Gist ниже.'
+          : 'Static hosting: sync between PC and phone via GitHub Gist below.',
+      );
+      setGistOpen(true);
+      return;
+    }
+    fetch('/api/sync/info', { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Sync server unavailable');
+        return res.json();
+      })
+      .then((data: SyncServerInfo) => {
+        setServerInfo(data);
+        setInfoError(null);
+      })
+      .catch(() => {
+        setInfoError(
+          lang === 'ru'
+            ? 'Локальный сервер синхронизации сейчас недоступен (работаете в автономном режиме).'
+            : 'Local sync server is unavailable (offline mode).',
+        );
+      });
+  }, [open, initialTab, lang]);
+
+  const stats = useMemo(() => {
+    let interiors = 0;
+    let events = 0;
+    let eggs = 0;
+    let curated = 0;
+    let codes = 0;
+
+    for (const uid of sync.collected) {
+      const pt = dataset.pointByUid.get(uid);
+      if (!pt) continue;
+      if (pt.kind === 'curated') curated++;
+      else if (pt.kind === 'code') codes++;
+      else if (pt.catId === 10279) events++;
+      else if (pt.catId === 10362) eggs++;
+      else if (pt.catId >= 99101 && pt.catId <= 99104) interiors++;
+    }
+
+    return { interiors, events, eggs, curated, codes };
+  }, [sync.collected, dataset]);
+
+  if (!open) return null;
+
+  const totalItems = dataset.points.length;
+  const collectedTotal = sync.collected.size;
+  const pct = totalItems > 0 ? ((collectedTotal / totalItems) * 100).toFixed(1) : '0.0';
+
+  const handleCopyUrl = (url: string) => {
+    navigator.clipboard?.writeText(url);
+    setCopiedUrl(true);
+    setTimeout(() => setCopiedUrl(false), 1600);
+  };
+
+  const handleCreateProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newProfileName.trim();
+    if (!clean) return;
+    await sync.createProfile(clean);
+    setNewProfileName('');
+  };
+
+  const handleSaveRename = async (id: string) => {
+    const clean = renamingText.trim();
+    if (clean) {
+      await sync.renameProfile(id, clean);
+    }
+    setRenamingId(null);
+  };
+
+  const handleExport = () => {
+    const json = exportBackupJson(sync.collected, sync.customPins, sync.notes);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `leonida-${sync.activeProfileId}-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMsg(lang === 'ru' ? 'Бэкап сохранён в JSON' : 'Backup exported');
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = parseImportedBackup(String(reader.result));
+        sync.importBulk(parsed);
+        setStatusMsg(
+          lang === 'ru'
+            ? `Импортировано отметок: ${parsed.collected.length}`
+            : `Imported ${parsed.collected.length} items`,
+        );
+      } catch {
+        setStatusMsg(
+          lang === 'ru' ? 'Ошибка чтения JSON-файла' : 'Invalid JSON backup file',
+        );
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleGistCreate = async () => {
+    if (!gistCfg.token.trim()) {
+      setGistStatus(lang === 'ru' ? 'Введите GitHub token (scope: gist)' : 'Enter GitHub token');
+      return;
+    }
+    setGistBusy(true);
+    setGistStatus(null);
+    try {
+      const id = await createPrivateGist(gistCfg.token, sync.activeProfile);
+      const next: GistSyncConfig = {
+        ...gistCfg,
+        enabled: true,
+        gistId: id,
+        lastSyncAt: Date.now(),
+      };
+      setGistCfg(next);
+      saveGistConfig(next);
+      setGistStatus(
+        lang === 'ru' ? `Создан приватный Gist: ${id}` : `Private Gist created: ${id}`,
+      );
+    } catch (err) {
+      setGistStatus(err instanceof Error ? err.message : 'Ошибка GitHub Gist');
+    } finally {
+      setGistBusy(false);
+    }
+  };
+
+  const handleGistSync = async () => {
+    if (!gistCfg.token.trim() || !gistCfg.gistId.trim()) {
+      setGistStatus(
+        lang === 'ru' ? 'Заполните Token и Gist ID' : 'Fill in Token and Gist ID',
+      );
+      return;
+    }
+    setGistBusy(true);
+    setGistStatus(null);
+    try {
+      const merged = await syncWithGist(gistCfg.token, gistCfg.gistId, sync.activeProfile);
+      sync.applyMergedProfile(merged, true);
+      const next: GistSyncConfig = { ...gistCfg, enabled: true, lastSyncAt: Date.now() };
+      setGistCfg(next);
+      saveGistConfig(next);
+      setGistStatus(lang === 'ru' ? 'Синхронизация с Gist выполнена!' : 'Gist sync complete!');
+    } catch (err) {
+      setGistStatus(err instanceof Error ? err.message : 'Ошибка синхронизации Gist');
+    } finally {
+      setGistBusy(false);
+    }
+  };
+
+  const pcCount = sync.connectedDevices.filter((d) => d.device === 'pc').length;
+  const mobCount = sync.connectedDevices.filter((d) => d.device === 'mobile').length;
+
+  return (
+    <div className="modal-backdrop ui-overlay" onClick={onClose}>
+      <div
+        className="progress-modal-panel sync-modal-wide"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Sync and personal progress"
+      >
+        <div className="modal-header">
+          <div className="modal-title-row">
+            <span className={`sync-dot status-${sync.syncStatus}`} />
+            <span>
+              {lang === 'ru' ? 'Синхронизация и Прогресс' : 'Sync & Progress'}
+            </span>
+          </div>
+          <button type="button" className="btn-close-circle" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* 2-Tab Switcher */}
+        <div className="modal-tabs-bar">
+          <button
+            type="button"
+            className={`modal-tab-btn ${tab === 'sync' ? 'active' : ''}`}
+            onClick={() => setTab('sync')}
+          >
+            <Wifi size={15} />
+            <span>{lang === 'ru' ? 'ПК ↔ Телефон' : 'PC ↔ Phone'}</span>
+          </button>
+          <button
+            type="button"
+            className={`modal-tab-btn ${tab === 'progress' ? 'active' : ''}`}
+            onClick={() => setTab('progress')}
+          >
+            <CheckCircle2 size={15} />
+            <span>
+              {lang === 'ru' ? 'Прогресс и бэкап' : 'Progress & Backup'} ({collectedTotal})
+            </span>
+          </button>
+        </div>
+
+        <div className="progress-modal-body">
+          {tab === 'sync' ? (
+            <>
+              {/* Live Sync Status Banner */}
+              <div className={`sync-status-banner status-${sync.syncStatus}`}>
+                <div className="sync-status-left">
+                  {sync.syncStatus === 'offline' ? (
+                    <WifiOff size={18} />
+                  ) : (
+                    <Wifi size={18} />
+                  )}
+                  <div>
+                    <div className="sync-status-title">
+                      {sync.syncStatus === 'paired'
+                        ? lang === 'ru'
+                          ? `В сети: ${sync.connectedClients} устройства (live)`
+                          : `Connected: ${sync.connectedClients} devices (live)`
+                        : sync.syncStatus === 'online'
+                          ? lang === 'ru'
+                            ? 'Локальный сервер активен'
+                            : 'Local sync server active'
+                          : lang === 'ru'
+                            ? 'Офлайн — изменения сохраняются локально'
+                            : 'Offline — changes saved locally'}
+                    </div>
+                    <div className="sync-status-sub">
+                      {sync.syncStatus !== 'offline' && (
+                        <>
+                          <Monitor size={12} /> {pcCount} &nbsp;·&nbsp;{' '}
+                          <Smartphone size={12} /> {mobCount}
+                          {sync.lastSyncedAt && (
+                            <>
+                              {' '}
+                              &nbsp;·&nbsp;{' '}
+                              {new Date(sync.lastSyncedAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                second: '2-digit',
+                              })}
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-icon-subtle"
+                  onClick={() => void sync.forceSyncNow()}
+                  title={lang === 'ru' ? 'Синхронизировать сейчас' : 'Sync now'}
+                >
+                  <RefreshCw size={15} />
+                </button>
+              </div>
+
+              {/* QR Pairing Card */}
+              <div className="qr-pairing-card">
+                {infoError ? (
+                  <p className="custom-pin-tip">{infoError}</p>
+                ) : serverInfo ? (
+                  <div className="qr-pairing-layout">
+                    <div
+                      className="qr-svg-frame"
+                      dangerouslySetInnerHTML={{ __html: serverInfo.qrSvg }}
+                    />
+                    <div className="qr-pairing-info">
+                      <div className="section-label">
+                        {lang === 'ru' ? 'Открыть на телефоне' : 'Open on Phone'}
+                      </div>
+                      <p className="custom-pin-tip">
+                        {lang === 'ru'
+                          ? 'Отсканируйте QR-код камерой телефона в той же Wi-Fi сети — все отметки и заметки синхронизируются мгновенно.'
+                          : 'Scan this QR code on the same Wi-Fi network — all collected markers and notes sync instantly.'}
+                      </p>
+                      <button
+                        type="button"
+                        className="lan-url-copy-btn"
+                        onClick={() => handleCopyUrl(serverInfo.primaryUrl)}
+                      >
+                        <code>{serverInfo.primaryUrl}</code>
+                        {copiedUrl ? (
+                          <Check size={15} color="#10b981" />
+                        ) : (
+                          <Copy size={14} />
+                        )}
+                      </button>
+                      {serverInfo.lanUrls.length > 1 && (
+                        <div className="lan-alt-list">
+                          {serverInfo.lanUrls.slice(1).map((alt) => (
+                            <button
+                              key={alt}
+                              type="button"
+                              className="lan-alt-chip"
+                              onClick={() => handleCopyUrl(alt)}
+                            >
+                              {alt}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="custom-pin-tip">
+                    {lang === 'ru' ? 'Генерация QR-кода...' : 'Generating QR code...'}
+                  </div>
+                )}
+              </div>
+
+              {/* Multi-Profile Manager */}
+              <div className="profiles-section">
+                <div className="section-label">
+                  {lang === 'ru' ? 'Профили сохранений' : 'Save Profiles'}
+                </div>
+
+                <div className="profiles-list">
+                  {sync.profilesList.map((pr) => {
+                    const isActive = pr.id === sync.activeProfileId;
+                    const isEditing = renamingId === pr.id;
+                    return (
+                      <div
+                        key={pr.id}
+                        className={`profile-row ${isActive ? 'active' : ''}`}
+                      >
+                        {isEditing ? (
+                          <form
+                            className="profile-rename-form"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void handleSaveRename(pr.id);
+                            }}
+                          >
+                            <input
+                              type="text"
+                              autoFocus
+                              value={renamingText}
+                              onChange={(e) => setRenamingText(e.target.value)}
+                            />
+                            <button type="submit" className="btn-save-inline">
+                              <Check size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-icon-subtle"
+                              onClick={() => setRenamingId(null)}
+                            >
+                              <X size={15} />
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="profile-select-btn"
+                              onClick={() => sync.switchProfile(pr.id)}
+                            >
+                              <span className="profile-name">{pr.name}</span>
+                              <span className="profile-meta">
+                                {pr.collectedCount} {lang === 'ru' ? 'отметок' : 'items'}
+                                {pr.customPinsCount > 0 && ` · ${pr.customPinsCount} ★`}
+                              </span>
+                            </button>
+
+                            <div className="profile-actions">
+                              <button
+                                type="button"
+                                className="btn-icon-subtle sm"
+                                onClick={() => {
+                                  setRenamingId(pr.id);
+                                  setRenamingText(pr.name);
+                                }}
+                                aria-label="Rename"
+                              >
+                                <Pencil size={14} />
+                              </button>
+                              {pr.id !== 'default' && (
+                                <button
+                                  type="button"
+                                  className="btn-icon-subtle sm"
+                                  onClick={() => void sync.deleteProfile(pr.id)}
+                                  aria-label="Delete"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <form className="new-profile-form" onSubmit={handleCreateProfile}>
+                  <input
+                    type="text"
+                    value={newProfileName}
+                    onChange={(e) => setNewProfileName(e.target.value)}
+                    placeholder={
+                      lang === 'ru'
+                        ? 'Новый профиль (например, Второе прохождение)...'
+                        : 'New profile name...'
+                    }
+                  />
+                  <button type="submit" className="btn-add-profile">
+                    <Plus size={16} />
+                    <span>{lang === 'ru' ? 'Создать' : 'Create'}</span>
+                  </button>
+                </form>
+              </div>
+
+              {/* Optional GitHub Gist Cloud Sync */}
+              <div className="gist-accordion">
+                <button
+                  type="button"
+                  className="gist-accordion-toggle"
+                  onClick={() => setGistOpen((v) => !v)}
+                >
+                  <span className="gist-title-left">
+                    <Cloud size={16} color="#38bdf8" />
+                    <span>
+                      {lang === 'ru'
+                        ? 'Облако вне дома (GitHub Gist)'
+                        : 'Cloud Sync (GitHub Gist)'}
+                    </span>
+                  </span>
+                  {gistOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                </button>
+
+                {gistOpen && (
+                  <div ref={gistBodyRef} className="gist-accordion-body">
+                    <p className="custom-pin-tip">
+                      {lang === 'ru'
+                        ? 'Необязательно: используйте приватный GitHub Gist с Personal Access Token (право gist), чтобы синхронизировать прогресс без домашнего Wi-Fi.'
+                        : 'Optional: use a private GitHub Gist with a Personal Access Token (gist scope) to sync away from home Wi-Fi.'}
+                    </p>
+                    <input
+                      type="password"
+                      className="gist-input"
+                      value={gistCfg.token}
+                      onChange={(e) => {
+                        const next = { ...gistCfg, token: e.target.value };
+                        setGistCfg(next);
+                        saveGistConfig(next);
+                      }}
+                      placeholder="ghp_... (Personal Access Token)"
+                    />
+                    <input
+                      type="text"
+                      className="gist-input"
+                      value={gistCfg.gistId}
+                      onChange={(e) => {
+                        const next = { ...gistCfg, gistId: e.target.value };
+                        setGistCfg(next);
+                        saveGistConfig(next);
+                      }}
+                      placeholder="Gist ID (оставьте пустым чтобы создать)"
+                    />
+                    <div className="backup-btns-row">
+                      <button
+                        type="button"
+                        className="btn-secondary-action"
+                        disabled={gistBusy}
+                        onClick={() => void handleGistCreate()}
+                      >
+                        <Plus size={15} />
+                        <span>{lang === 'ru' ? 'Создать Gist' : 'Create Gist'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary-action"
+                        disabled={gistBusy}
+                        onClick={() => void handleGistSync()}
+                      >
+                        <RefreshCw size={15} />
+                        <span>{lang === 'ru' ? 'Синхр. сейчас' : 'Sync Now'}</span>
+                      </button>
+                    </div>
+                    {gistStatus && <div className="backup-status-msg">{gistStatus}</div>}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Overall Progress Card */}
+              <div className="overall-progress-card">
+                <div className="overall-numbers">
+                  <span className="big-score">
+                    {collectedTotal} <small>/ {totalItems}</small>
+                  </span>
+                  <span className="big-pct">{pct}%</span>
+                </div>
+                <div className="overall-bar-track">
+                  <div
+                    className="overall-bar-fill"
+                    style={{
+                      width: `${Math.min(100, (collectedTotal / Math.max(1, totalItems)) * 100)}%`,
+                    }}
+                  />
+                </div>
+
+                <div className="mini-stats-grid">
+                  <div className="mini-stat">
+                    <span>{lang === 'ru' ? 'Топ-45 Авто' : 'Top-45 Cars'}</span>
+                    <strong>{stats.curated} / 45</strong>
+                  </div>
+                  <div className="mini-stat">
+                    <span>{lang === 'ru' ? 'Коды гаражей' : 'Garage Codes'}</span>
+                    <strong>{stats.codes} / 10</strong>
+                  </div>
+                  <div className="mini-stat">
+                    <span>{lang === 'ru' ? 'События' : 'Events'}</span>
+                    <strong>{stats.events} / 204</strong>
+                  </div>
+                  <div className="mini-stat">
+                    <span>{lang === 'ru' ? 'Пасхалки' : 'Easter Eggs'}</span>
+                    <strong>{stats.eggs} / 83</strong>
+                  </div>
+                  <div className="mini-stat">
+                    <span>{lang === 'ru' ? 'Помещения' : 'Interiors'}</span>
+                    <strong>{stats.interiors} / 1304</strong>
+                  </div>
+                  <div className="mini-stat">
+                    <span>{lang === 'ru' ? 'Заметки' : 'Notes'}</span>
+                    <strong>{Object.keys(sync.notes).length}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Backup & Restore */}
+              <div className="backup-section">
+                <span className="section-label">
+                  {lang === 'ru'
+                    ? 'Резервная копия (совместимо с JSON-бэкапами)'
+                    : 'Local JSON Backup & Restore'}
+                </span>
+                <div className="backup-btns-row">
+                  <button type="button" className="btn-secondary-action" onClick={handleExport}>
+                    <Download size={16} />
+                    <span>{lang === 'ru' ? 'Экспорт JSON' : 'Export JSON'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary-action"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload size={16} />
+                    <span>{lang === 'ru' ? 'Импорт JSON' : 'Import JSON'}</span>
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    style={{ display: 'none' }}
+                    onChange={handleFileChange}
+                  />
+                </div>
+                {statusMsg && <div className="backup-status-msg">{statusMsg}</div>}
+              </div>
+
+              {/* Custom Personal Pins */}
+              <div className="custom-pins-section">
+                <div className="custom-pins-header">
+                  <span className="section-label">
+                    {lang === 'ru'
+                      ? `Мои метки (${sync.customPins.length})`
+                      : `My Custom Pins (${sync.customPins.length})`}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-add-pin-inline"
+                    onClick={() => {
+                      onClose();
+                      onAddCustomPinAtCenter();
+                    }}
+                  >
+                    <Plus size={14} />
+                    <span>{lang === 'ru' ? 'В центре карты' : 'At Map Center'}</span>
+                  </button>
+                </div>
+                <p className="custom-pin-tip">
+                  {lang === 'ru'
+                    ? 'Совет: правый клик или долгое нажатие пальцем (0.5 сек) в любом месте карты ставит вашу личную метку.'
+                    : 'Tip: right-click or long-press anywhere on the map to drop a personal pin.'}
+                </p>
+
+                {sync.customPins.length > 0 && (
+                  <div className="custom-pins-list">
+                    {sync.customPins.map((pin) => (
+                      <div key={pin.id} className="custom-pin-item">
+                        <button
+                          type="button"
+                          className="custom-pin-jump"
+                          onClick={() => {
+                            onFlyToCustomPin(pin);
+                            onClose();
+                          }}
+                        >
+                          <MapPin size={15} color={pin.color} />
+                          <span>{pin.title}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-icon-subtle"
+                          onClick={() => onDeleteCustomPin(pin.id)}
+                          aria-label="Delete"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Safe Reset */}
+              <div className="danger-zone">
+                {!confirmReset ? (
+                  <button
+                    type="button"
+                    className="btn-reset-link"
+                    onClick={() => setConfirmReset(true)}
+                  >
+                    <RotateCcw size={14} />
+                    <span>
+                      {lang === 'ru'
+                        ? `Сбросить отметки в «${sync.activeProfileName}»`
+                        : `Reset markers in "${sync.activeProfileName}"`}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="reset-confirm-box">
+                    <span>
+                      {lang === 'ru'
+                        ? 'Точно очистить все собранные отметки в этом профиле?'
+                        : 'Clear all collected markers in this profile?'}
+                    </span>
+                    <div className="reset-confirm-btns">
+                      <button
+                        type="button"
+                        className="btn-danger-solid"
+                        onClick={() => {
+                          onResetCollected();
+                          setConfirmReset(false);
+                        }}
+                      >
+                        {lang === 'ru' ? 'Да, сбросить' : 'Reset'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-cancel-sm"
+                        onClick={() => setConfirmReset(false)}
+                      >
+                        {lang === 'ru' ? 'Отмена' : 'Cancel'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
