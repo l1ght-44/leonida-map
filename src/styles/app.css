@@ -4501,6 +4501,24 @@ button {
     --mobile-safe-top: max(env(safe-area-inset-top, 0px), var(--custom-camera-offset, 38px));
   }
 
+  .leonida-app-shell.is-standalone {
+    --mobile-safe-top: env(safe-area-inset-top, 0px);
+  }
+
+  .leonida-app-shell.is-standalone .mobile-camera-shield {
+    height: env(safe-area-inset-top, 0px);
+  }
+
+  @media (display-mode: standalone) {
+    .leonida-app-shell {
+      --mobile-safe-top: env(safe-area-inset-top, 0px);
+    }
+
+    .mobile-camera-shield {
+      height: env(safe-area-inset-top, 0px);
+    }
+  }
+
   .mobile-camera-shield {
     display: block;
     position: fixed;

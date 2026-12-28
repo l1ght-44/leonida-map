@@ -571,7 +571,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`leonida-app-shell ${isMobile && activeTab === 'map' && mobileTopHidden ? 'top-collapsed' : ''}`}
+      className={`leonida-app-shell ${isMobile && activeTab === 'map' && mobileTopHidden ? 'top-collapsed' : ''} ${pwa.isStandalone ? 'is-standalone' : ''}`}
       style={{ '--custom-camera-offset': `${mobileTopOffset}px` } as React.CSSProperties}
     >
       {/* Mobile Camera Cutout Dark Vignette */}
