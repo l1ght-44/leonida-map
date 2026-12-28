@@ -1,4 +1,4 @@
-const CACHE_NAME = 'leonida-pwa-v1';
+const CACHE_NAME = 'leonida-pwa-v2';
 
 const APP_SHELL = [
   './',
@@ -52,10 +52,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML navigations: Network-first with cached shell fallback
-  if (req.mode === 'navigate') {
+  // Never cache sw.js itself
+  if (url.pathname.endsWith('/sw.js')) return;
+
+  // HTML navigations & manifest: Network-first with cached fallback
+  const isHtmlOrManifest =
+    req.mode === 'navigate' ||
+    url.pathname.endsWith('/') ||
+    url.pathname.endsWith('/index.html') ||
+    url.pathname.endsWith('/manifest.webmanifest');
+
+  if (isHtmlOrManifest) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           if (res.ok) {
             const clone = res.clone();
