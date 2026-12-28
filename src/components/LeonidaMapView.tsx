@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { ASSETS } from '../config/assets';
+import { QuestDef, ResolvedQuestStep } from '../data/questsData';
 import { CanvasPinsOverlay, PinTapPayload } from '../map/canvasPinsLayer';
 import { ClusterNode } from '../map/clusterer';
 import { createLeonidaPMTilesLayer } from '../map/pmtilesLayer';
@@ -10,11 +11,18 @@ import { MAP_CONSTANTS } from '../utils/coords';
 
 export interface LeonidaMapHandle {
   flyToPoint: (lat: number, lng: number, zoom?: number) => void;
+  fitBounds: (coords: [number, number][]) => void;
   zoomIn: () => void;
   zoomOut: () => void;
   resetViceCity: () => void;
   getCenter: () => { lat: number; lng: number };
   getZoom: () => number;
+}
+
+export interface ActiveQuestMapState {
+  quest: QuestDef;
+  steps: ResolvedQuestStep[];
+  activeStepIndex: number;
 }
 
 interface LeonidaMapViewProps {
@@ -26,12 +34,14 @@ interface LeonidaMapViewProps {
   collected: Set<string>;
   selectedUid: string | null;
   routePoints: MapPoint[];
+  activeQuest?: ActiveQuestMapState | null;
   clustering: boolean;
   isMobile: boolean;
   initialView?: { lat: number; lng: number; uiZoom: number };
   scaleOverlay: ScaleOverlayState;
   onUpdateScaleCenter: (which: 'gtaV' | 'gtaIV', center: [number, number]) => void;
   onSelectPoint: (payload: PinTapPayload) => void;
+  onSelectQuestStep?: (stepIndex: number) => void;
   onEmptyTap: () => void;
   onRequestCustomPin: (lat: number, lng: number) => void;
   onZoomChange: (uiZoom: number) => void;
@@ -49,12 +59,14 @@ export const LeonidaMapView = React.forwardRef<LeonidaMapHandle, LeonidaMapViewP
       collected,
       selectedUid,
       routePoints,
+      activeQuest,
       clustering,
       isMobile,
       initialView,
       scaleOverlay,
       onUpdateScaleCenter,
       onSelectPoint,
+      onSelectQuestStep,
       onEmptyTap,
       onRequestCustomPin,
       onZoomChange,
@@ -71,11 +83,13 @@ export const LeonidaMapView = React.forwardRef<LeonidaMapHandle, LeonidaMapViewP
     const regionsLayerGroupRef = useRef<L.LayerGroup | null>(null);
     const routeLineRef = useRef<L.Polyline | null>(null);
     const routeGlowLineRef = useRef<L.Polyline | null>(null);
+    const questLayerGroupRef = useRef<L.LayerGroup | null>(null);
     const gtaVMarkerRef = useRef<L.Marker | null>(null);
     const gtaIVMarkerRef = useRef<L.Marker | null>(null);
 
     const callbacksRef = useRef({
       onSelectPoint,
+      onSelectQuestStep,
       onEmptyTap,
       onRequestCustomPin,
       onZoomChange,
@@ -84,6 +98,7 @@ export const LeonidaMapView = React.forwardRef<LeonidaMapHandle, LeonidaMapViewP
     });
     callbacksRef.current = {
       onSelectPoint,
+      onSelectQuestStep,
       onEmptyTap,
       onRequestCustomPin,
       onZoomChange,
@@ -105,6 +120,20 @@ export const LeonidaMapView = React.forwardRef<LeonidaMapHandle, LeonidaMapViewP
         } else {
           map.flyTo([lat, lng], z, { duration: 0.45 });
         }
+      },
+      fitBounds(coords: [number, number][]) {
+        const map = mapRef.current;
+        if (!map || coords.length === 0) return;
+        if (coords.length === 1) {
+          map.flyTo(coords[0], 6, { duration: 0.45 });
+          return;
+        }
+        const bounds = L.latLngBounds(coords);
+        map.fitBounds(bounds, {
+          padding: isMobile ? [54, 96] : [80, 90],
+          maxZoom: 6,
+          animate: true,
+        });
       },
       zoomIn() {
         mapRef.current?.zoomIn(1);
@@ -159,6 +188,7 @@ export const LeonidaMapView = React.forwardRef<LeonidaMapHandle, LeonidaMapViewP
       mapRef.current = map;
 
       regionsLayerGroupRef.current = L.layerGroup().addTo(map);
+      questLayerGroupRef.current = L.layerGroup().addTo(map);
 
       const pinsOverlay = new CanvasPinsOverlay(map, {
         onSelectPoint: (payload) => callbacksRef.current.onSelectPoint(payload),
@@ -337,6 +367,55 @@ export const LeonidaMapView = React.forwardRef<LeonidaMapHandle, LeonidaMapViewP
         }).addTo(map);
       }
     }, [routePoints]);
+
+    // Sync Active Quest Route Polyline & Numbered Step Pins
+    useEffect(() => {
+      const group = questLayerGroupRef.current;
+      if (!group) return;
+      group.clearLayers();
+      if (!activeQuest || activeQuest.steps.length === 0) return;
+
+      const { quest, steps, activeStepIndex } = activeQuest;
+      if (steps.length >= 2) {
+        const latlngs = steps.map((s) => [s.lat, s.lng] as [number, number]);
+        L.polyline(latlngs, {
+          color: quest.color,
+          weight: 6.5,
+          opacity: 0.24,
+          interactive: false,
+        }).addTo(group);
+
+        L.polyline(latlngs, {
+          color: quest.color,
+          weight: 2.6,
+          opacity: 0.95,
+          dashArray: '8 7',
+          interactive: false,
+        }).addTo(group);
+      }
+
+      steps.forEach((st, idx) => {
+        const isCurrent = idx === activeStepIndex;
+        const isDone = collected.has(st.storeId);
+        const icon = L.divIcon({
+          className: 'g6-qstep-wrap',
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          html: `<button type="button" class="g6-qstep-pin ${isCurrent ? 'current' : ''} ${
+            isDone ? 'done' : ''
+          }" style="--qcol:${quest.color}">${isDone ? '✓' : idx + 1}</button>`,
+        });
+
+        const marker = L.marker([st.lat, st.lng], {
+          icon,
+          zIndexOffset: isCurrent ? 1200 : 800 + idx,
+        });
+        marker.on('click', () => {
+          callbacksRef.current.onSelectQuestStep?.(idx);
+        });
+        marker.addTo(group);
+      });
+    }, [activeQuest, collected]);
 
     // Sync District / Region labels according to zoom & toggle
     useEffect(() => {

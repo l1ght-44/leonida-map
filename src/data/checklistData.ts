@@ -21,6 +21,7 @@ export interface MissableItem {
   chapter: MissableChapter;
   severity: MissableSeverity;
   pointUid?: string;
+  questId?: string;
   code?: string;
   titleRu: string;
   titleEn: string;
@@ -46,6 +47,7 @@ export interface TrophyItem {
   tier: TrophyTier;
   missable?: boolean;
   pointUid?: string;
+  questId?: string;
   catIds?: number[];
   titleRu: string;
   titleEn: string;
@@ -106,6 +108,7 @@ export const MISSABLE_ITEMS: MissableItem[] = [
     chapter: 'ch3',
     severity: 'critical',
     pointUid: 'v_cheetah_1010',
+    questId: 'cheetah_1010',
     code: '1010',
     titleRu: 'Секретный квест «1010» → Grotti Cheetah 1010',
     titleEn: 'Secret "1010" Quest → Grotti Cheetah 1010',
@@ -128,6 +131,7 @@ export const MISSABLE_ITEMS: MissableItem[] = [
     chapter: 'ch1',
     severity: 'critical',
     pointUid: 'm_918038',
+    questId: 'red_hulk',
     titleRu: 'Чудаки: Кайл / Красный Халк (+Макс. выносливость)',
     titleEn: 'Strangers: Kyle / Red Hulk (+Max Stamina)',
     descRu: 'Во второй миссии съешьте мутировавшую клубнику, пощадите корову и самого Кайла.',
@@ -182,6 +186,7 @@ export const MISSABLE_ITEMS: MissableItem[] = [
     chapter: 'night',
     severity: 'time',
     pointUid: 'm_917832',
+    questId: 'aliens_max_stats',
     titleRu: 'Заговор и база пришельцев (+МАКС. ВСЕХ СТАТОВ)',
     titleEn: 'Alien Conspiracy & Base (+ALL MAX STATS)',
     descRu: 'Активация происходит строго около 02:00 игрового времени.',
@@ -193,6 +198,7 @@ export const MISSABLE_ITEMS: MissableItem[] = [
     chapter: 'night',
     severity: 'time',
     pointUid: 'm_918615',
+    questId: 'vice_city_return',
     titleRu: 'LIFEISPASSINGMEBY — Портал Реактора 2 (19:00–06:00)',
     titleEn: 'LIFEISPASSINGMEBY — Reactor 2 Portal (19:00–06:00)',
     descRu: '15 шагов за один заход без смертей, переключения персонажа и поездок на такси.',
@@ -204,6 +210,7 @@ export const MISSABLE_ITEMS: MissableItem[] = [
     chapter: 'night',
     severity: 'time',
     pointUid: 'm_918566',
+    questId: 'ghost_ship',
     titleRu: 'Маяк и Корабль-призрак',
     titleEn: 'Lighthouse & Ghost Ship',
     descRu: 'Событие появляется строго после полуночи (00:00).',
@@ -442,6 +449,7 @@ export const TROPHY_ITEMS: TrophyItem[] = [
     storeId: 'tr_vice_return',
     tier: 'gold',
     pointUid: 'm_918615',
+    questId: 'vice_city_return',
     titleRu: 'LIFEISPASSINGMEBY (Назад в Вайс-Сити)',
     titleEn: 'LIFEISPASSINGMEBY (Back to Vice City)',
     descRu: 'Пройти цепочку портала Реактора 2 за один ночной заход.',
@@ -452,6 +460,7 @@ export const TROPHY_ITEMS: TrophyItem[] = [
     storeId: 'tr_no_flusher',
     tier: 'silver',
     pointUid: 'v_thrax',
+    questId: 'no_flusher_thrax',
     titleRu: 'Охотник на No Flusher (#1 гиперкар)',
     titleEn: 'No Flusher Hunter (#1 Hypercar)',
     descRu: 'Найти и забрать Truffade Andrew Node’s Thrax (код 8554013).',
@@ -462,6 +471,7 @@ export const TROPHY_ITEMS: TrophyItem[] = [
     storeId: 'tr_aliens_max',
     tier: 'silver',
     pointUid: 'm_917832',
+    questId: 'aliens_max_stats',
     titleRu: 'Неземной предел (+Макс. статы)',
     titleEn: 'Beyond Human (+All Max Stats)',
     descRu: 'Пройти секретную цепочку пришельцев (старт ~02:00).',
@@ -473,6 +483,7 @@ export const TROPHY_ITEMS: TrophyItem[] = [
     tier: 'silver',
     missable: true,
     pointUid: 'v_cheetah_1010',
+    questId: 'cheetah_1010',
     titleRu: 'Заговор «1010» (ПРОПУСКАЕМЫЙ)',
     titleEn: '1010 Conspiracy (MISSABLE)',
     descRu: 'Успеть забрать Grotti Cheetah 1010 до середины сюжета.',

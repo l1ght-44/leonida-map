@@ -5,6 +5,7 @@ import {
   Award,
   Check,
   CheckSquare,
+  Compass,
   Copy,
   Filter,
   KeyRound,
@@ -32,6 +33,7 @@ interface ChecklistViewProps {
   onToggleCollected: (storeId: string) => void;
   onShowOnMap: (pointUid: string) => void;
   onFilterCategoriesOnMap: (ms: CompletionMilestone) => void;
+  onOpenQuest: (questId: string) => void;
   onOpenEndings: () => void;
 }
 
@@ -42,6 +44,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
   onToggleCollected,
   onShowOnMap,
   onFilterCategoriesOnMap,
+  onOpenQuest,
   onOpenEndings,
 }) => {
   const [subTab, setSubTab] = useState<ChecklistSubTab>('all');
@@ -294,15 +297,26 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
                         </span>
                       </button>
 
-                      {item.pointUid && (
+                      {item.questId ? (
                         <button
                           type="button"
                           className="btn-veh-map"
-                          onClick={() => onShowOnMap(item.pointUid!)}
+                          onClick={() => onOpenQuest(item.questId!)}
                         >
-                          <MapPin size={15} />
-                          <span>{lang === 'ru' ? 'На карте' : 'Map'}</span>
+                          <Compass size={15} />
+                          <span>{lang === 'ru' ? 'Квест' : 'Quest'}</span>
                         </button>
+                      ) : (
+                        item.pointUid && (
+                          <button
+                            type="button"
+                            className="btn-veh-map"
+                            onClick={() => onShowOnMap(item.pointUid!)}
+                          >
+                            <MapPin size={15} />
+                            <span>{lang === 'ru' ? 'На карте' : 'Map'}</span>
+                          </button>
+                        )
                       )}
                     </div>
                   </article>
@@ -424,15 +438,26 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
                         </span>
                       </button>
 
-                      {tr.pointUid && (
+                      {tr.questId ? (
                         <button
                           type="button"
                           className="btn-veh-map"
-                          onClick={() => onShowOnMap(tr.pointUid!)}
+                          onClick={() => onOpenQuest(tr.questId!)}
                         >
-                          <MapPin size={15} />
-                          <span>{lang === 'ru' ? 'На карте' : 'Map'}</span>
+                          <Compass size={15} />
+                          <span>{lang === 'ru' ? 'Квест' : 'Quest'}</span>
                         </button>
+                      ) : (
+                        tr.pointUid && (
+                          <button
+                            type="button"
+                            className="btn-veh-map"
+                            onClick={() => onShowOnMap(tr.pointUid!)}
+                          >
+                            <MapPin size={15} />
+                            <span>{lang === 'ru' ? 'На карте' : 'Map'}</span>
+                          </button>
+                        )
                       )}
                     </div>
                   </article>

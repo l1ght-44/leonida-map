@@ -4435,7 +4435,7 @@ button {
   flex-shrink: 0;
 }
 
-/* Mobile 5-Tab Bottom Navigation Bar */
+/* Mobile 6-Tab Bottom Navigation Bar */
 .mobile-bottom-nav {
   position: fixed;
   left: 0;
@@ -4443,13 +4443,13 @@ button {
   bottom: 0;
   z-index: 910;
   height: calc(58px + var(--safe-bottom));
-  padding: 4px 6px calc(4px + var(--safe-bottom));
+  padding: 4px 4px calc(4px + var(--safe-bottom));
   background: rgba(8, 11, 20, 0.94);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border-top: 1px solid var(--border-strong);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 2px;
 }
 
@@ -4459,10 +4459,11 @@ button {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  border-radius: 11px;
-  font-size: 11px;
+  border-radius: 10px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--text-secondary);
+  min-width: 0;
 }
 
 .mobile-nav-item.active {
@@ -4750,5 +4751,431 @@ button {
   .leonida-app-shell.top-collapsed .beacon-toast,
   .leonida-app-shell.top-collapsed .route-bar-card {
     top: calc(var(--mobile-safe-top) + 54px);
+  }
+}
+
+/* =========================================
+   Quests Tab, Map Step Pins & Quest Navigator
+   ========================================= */
+
+.quests-toolbar-card {
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--bg-glass);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.quests-list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.quest-chain-card {
+  position: relative;
+  border-radius: 18px;
+  background: var(--bg-glass);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.quest-chain-card.is-complete {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.quest-card-accent {
+  height: 4px;
+  width: 100%;
+}
+
+.quest-card-content {
+  padding: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.quest-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quest-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  border: 1px solid;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.quest-progress-counter {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.quest-card-title {
+  margin: 0;
+  font-family: 'Outfit', sans-serif;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.quest-reward-box,
+.quest-rules-box {
+  padding: 9px 11px;
+  border-radius: 11px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.quest-reward-box {
+  background: rgba(255, 212, 59, 0.08);
+  border: 1px solid rgba(255, 212, 59, 0.25);
+  color: #fef08a;
+}
+
+.quest-rules-box {
+  background: rgba(249, 115, 22, 0.09);
+  border: 1px solid rgba(249, 115, 22, 0.3);
+  color: #fed7aa;
+}
+
+.quest-reward-box svg,
+.quest-rules-box svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.quest-card-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-quest-map-route {
+  flex: 1;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.btn-quest-expand {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.quest-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.quest-step-row {
+  padding: 8px 9px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.quest-step-row.done {
+  opacity: 0.65;
+  background: rgba(16, 185, 129, 0.06);
+  border-color: rgba(16, 185, 129, 0.28);
+}
+
+.quest-step-circle {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1.8px solid;
+  background: rgba(7, 9, 15, 0.88);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.quest-step-circle.done {
+  background: var(--accent-green);
+  border-color: var(--accent-green);
+  color: #031a10;
+}
+
+.quest-step-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.quest-step-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.quest-step-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.btn-quest-step-fly {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(34, 211, 238, 0.14);
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  color: var(--accent-cyan);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Inspector Quest Callout */
+.inspector-quest-callout {
+  padding: 11px 12px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quest-callout-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.quest-callout-title {
+  font-family: 'Outfit', sans-serif;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.quest-callout-reward {
+  font-size: 12px;
+  color: #fde68a;
+  line-height: 1.35;
+}
+
+.btn-open-quest-chain {
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+/* Numbered Quest Step Pins on Leaflet Map */
+.g6-qstep-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.g6-qstep-pin {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(7, 9, 16, 0.95);
+  border: 2.2px solid var(--qcol, #ff2a6d);
+  color: #ffffff;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
+  transition: transform 0.14s ease;
+}
+
+.g6-qstep-pin.done {
+  background: #10b981;
+  border-color: #ffffff;
+  color: #031a10;
+}
+
+.g6-qstep-pin.current {
+  transform: scale(1.24);
+  background: var(--qcol, #ff2a6d);
+  border-color: #ffffff;
+  color: #07090f;
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.22), 0 6px 20px rgba(0, 0, 0, 0.7);
+}
+
+/* Active Quest Route Overlay Bar on Map */
+.quest-overlay-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(470px, calc(100vw - 20px));
+  z-index: 906;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--bg-glass-heavy);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1.5px solid;
+  box-shadow: var(--shadow-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.quest-overlay-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quest-overlay-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.quest-overlay-title {
+  font-family: 'Outfit', sans-serif;
+  font-weight: 700;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quest-overlay-count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.quest-overlay-top-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.quest-overlay-step-box {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quest-overlay-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quest-step-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.quest-overlay-step-title {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.quest-overlay-step-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.btn-quest-step-done {
+  flex: 1;
+  height: 40px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.btn-quest-step-done.done {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: var(--accent-green);
+  color: #34d399;
+}
+
+@media (max-width: 959px) {
+  .quests-list-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .quest-overlay-bar {
+    bottom: calc(66px + var(--safe-bottom));
   }
 }

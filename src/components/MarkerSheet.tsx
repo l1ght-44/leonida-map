@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   ChevronUp,
+  Compass,
   Copy,
   Crosshair,
   KeyRound,
@@ -14,6 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { findQuestForStoreId } from '../data/questsData';
 import { Lang, MapPoint } from '../types/map';
 import { AtlasIcon } from './AtlasIcon';
 
@@ -31,6 +33,7 @@ interface MarkerSheetProps {
   onSaveNote: (uid: string, text: string) => void;
   onDeleteCustomPin?: (rawId: string) => void;
   onZoomMax: (pt: MapPoint) => void;
+  onOpenQuest?: (questId: string, stepIndex?: number) => void;
   onSendBeacon?: (pt: MapPoint) => Promise<number>;
   canSendBeacon?: boolean;
   onClose: () => void;
@@ -48,6 +51,7 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
   onSaveNote,
   onDeleteCustomPin,
   onZoomMax,
+  onOpenQuest,
   onSendBeacon,
   canSendBeacon = true,
   onClose,
@@ -62,6 +66,15 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
 
   const dragStartRef = useRef<{ y: number; time: number } | null>(null);
   const lastSnapChangeRef = useRef(0);
+  const prevUidRef = useRef<string | null>(null);
+  const openedAtRef = useRef(0);
+
+  // Record point switch time synchronously during render so even a same-frame
+  // mobile ghost-click cannot accidentally mark the newly opened pin collected.
+  if (point?.uid !== prevUidRef.current) {
+    prevUidRef.current = point?.uid ?? null;
+    openedAtRef.current = performance.now();
+  }
 
   const changeSnap = (next: SheetSnap | ((prev: SheetSnap) => SheetSnap)) => {
     lastSnapChangeRef.current = performance.now();
@@ -81,20 +94,30 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
 
   if (!point) return null;
 
+  const isGhostTapBlocked = () =>
+    isMobile && performance.now() - openedAtRef.current < 260;
+
   const title = lang === 'ru' ? point.titleRu : point.titleEn;
   const category = lang === 'ru' ? point.catRu : point.catEn;
   const description = lang === 'ru' ? point.descRu : point.descEn;
   const whereText = lang === 'ru' ? point.whereRu : point.whereEn;
   const veh = point.vehicle;
+  const questMatch = findQuestForStoreId(point.uid);
 
   const copyText = (text: string, field: 'code' | 'coords') => {
+    if (isGhostTapBlocked()) return;
     navigator.clipboard?.writeText(text);
     setCopiedField(field);
     setTimeout(() => setCopiedField(null), 1600);
   };
 
+  const handleSafeToggleCollected = () => {
+    if (isGhostTapBlocked()) return;
+    onToggleCollected(point.uid);
+  };
+
   const handleBeaconClick = async () => {
-    if (!onSendBeacon || !point) return;
+    if (isGhostTapBlocked() || !onSendBeacon || !point) return;
     await onSendBeacon(point);
     setBeaconSent(true);
     setTimeout(() => setBeaconSent(false), 1800);
@@ -156,6 +179,40 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
 
   const renderDetailsBody = () => (
     <div className="inspector-body-scroll">
+      {/* Quest Chain Callout if marker belongs to one of the 12 quests */}
+      {questMatch && onOpenQuest && (
+        <div
+          className="inspector-quest-callout"
+          style={{ borderColor: `${questMatch.quest.color}70` }}
+        >
+          <div className="quest-callout-eyebrow" style={{ color: questMatch.quest.color }}>
+            <Compass size={13} />
+            <span>
+              {lang === 'ru'
+                ? `ЧАСТЬ КВЕСТА · ШАГ ${questMatch.stepIndex + 1} ИЗ ${questMatch.quest.steps.length}`
+                : `QUEST CHAIN · STEP ${questMatch.stepIndex + 1} OF ${questMatch.quest.steps.length}`}
+            </span>
+          </div>
+          <div className="quest-callout-title">
+            {lang === 'ru' ? questMatch.quest.titleRu : questMatch.quest.titleEn}
+          </div>
+          <div className="quest-callout-reward">
+            🏆 {lang === 'ru' ? questMatch.quest.rewardRu : questMatch.quest.rewardEn}
+          </div>
+          <button
+            type="button"
+            className="btn-open-quest-chain"
+            style={{
+              backgroundColor: `${questMatch.quest.color}24`,
+              borderColor: `${questMatch.quest.color}80`,
+            }}
+            onClick={() => onOpenQuest(questMatch.quest.id, questMatch.stepIndex)}
+          >
+            {lang === 'ru' ? 'Открыть маршрут квеста' : 'Open Quest Walkthrough'}
+          </button>
+        </div>
+      )}
+
       {/* Image preview */}
       {point.img && !imgError && (
         <div
@@ -373,7 +430,7 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
             <button
               type="button"
               className={`btn-collect-main ${isCollected ? 'collected' : ''}`}
-              onClick={() => onToggleCollected(point.uid)}
+              onClick={handleSafeToggleCollected}
             >
               <Check size={18} />
               <span>
@@ -535,7 +592,7 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
             <button
               type="button"
               className={`btn-collect-main ${isCollected ? 'collected' : ''}`}
-              onClick={() => onToggleCollected(point.uid)}
+              onClick={handleSafeToggleCollected}
             >
               <Check size={19} />
               <span>

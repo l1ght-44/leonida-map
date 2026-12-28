@@ -5,6 +5,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronUp,
+  Compass,
   Contrast,
   Download,
   Eye,
@@ -35,10 +36,13 @@ import { LayersPopover } from './components/LayersPopover';
 import { LeonidaMapHandle, LeonidaMapView } from './components/LeonidaMapView';
 import { MarkerSheet } from './components/MarkerSheet';
 import { ProgressModal } from './components/ProgressModal';
+import { QuestOverlayBar } from './components/QuestOverlayBar';
+import { QuestsView } from './components/QuestsView';
 import { RouteBar } from './components/RouteBar';
 import { SearchSheet } from './components/SearchSheet';
 import { VehiclesView } from './components/VehiclesView';
 import { CompletionMilestone } from './data/checklistData';
+import { QUEST_BY_ID, resolveQuestSteps } from './data/questsData';
 import { PinTapPayload } from './map/canvasPinsLayer';
 import {
   CustomPin,
@@ -57,7 +61,7 @@ import { useLeonidaSync } from './utils/syncClient';
 import { buildOptimalRoute } from './utils/tsp';
 import { usePwaInstall } from './utils/usePwaInstall';
 
-type AppTab = 'map' | 'vehicles' | 'checklist' | 'endings' | 'cheats';
+type AppTab = 'map' | 'quests' | 'vehicles' | 'checklist' | 'endings' | 'cheats';
 
 function useIsMobile(breakpoint = 960): boolean {
   const [isMobile, setIsMobile] = useState(() =>
@@ -99,6 +103,7 @@ function parseUrlHash(): ParsedHash {
     if (p) out.pointUid = p;
     if (
       t === 'map' ||
+      t === 'quests' ||
       t === 'vehicles' ||
       t === 'checklist' ||
       t === 'endings' ||
@@ -177,6 +182,10 @@ export const App: React.FC = () => {
   const [routePoints, setRoutePoints] = useState<MapPoint[]>([]);
   const [routeMeters, setRouteMeters] = useState(0);
   const [routeStep, setRouteStep] = useState(0);
+
+  // Active Quest Route state on map
+  const [activeQuestId, setActiveQuestId] = useState<string | null>(null);
+  const [activeQuestStep, setActiveQuestStep] = useState<number>(0);
 
   // Scale comparison GTA V / GTA IV
   const [scaleOverlay, setScaleOverlay] = useState<ScaleOverlayState>({
@@ -337,6 +346,69 @@ export const App: React.FC = () => {
     [visiblePoints, sync.collected],
   );
 
+  const activeQuestData = useMemo(() => {
+    if (!dataset || !activeQuestId) return null;
+    const quest = QUEST_BY_ID.get(activeQuestId);
+    if (!quest) return null;
+    const steps = resolveQuestSteps(quest, dataset);
+    return {
+      quest,
+      steps,
+      activeStepIndex: Math.min(activeQuestStep, Math.max(0, steps.length - 1)),
+    };
+  }, [dataset, activeQuestId, activeQuestStep]);
+
+  const handleOpenQuestOnMap = useCallback(
+    (questId: string, stepIndex?: number) => {
+      if (!dataset) return;
+      const quest = QUEST_BY_ID.get(questId);
+      if (!quest) return;
+      const steps = resolveQuestSteps(quest, dataset);
+      const targetIdx = typeof stepIndex === 'number' ? Math.min(stepIndex, steps.length - 1) : 0;
+
+      setRouteOpen(false);
+      setRoutePoints([]);
+      setSelectedPoint(null);
+      setActiveQuestId(questId);
+      setActiveQuestStep(targetIdx);
+      setActiveTab('map');
+      setFilterOpen(false);
+
+      setTimeout(() => {
+        if (typeof stepIndex === 'number' && stepIndex > 0 && steps[targetIdx]) {
+          mapRef.current?.flyToPoint(steps[targetIdx].lat, steps[targetIdx].lng, 6);
+        } else {
+          mapRef.current?.fitBounds(steps.map((s) => [s.lat, s.lng] as [number, number]));
+        }
+      }, 40);
+    },
+    [dataset],
+  );
+
+  const handleSelectQuestStep = useCallback(
+    (idx: number) => {
+      if (!activeQuestData) return;
+      const clamped = Math.max(0, Math.min(idx, activeQuestData.steps.length - 1));
+      setActiveQuestStep(clamped);
+      const step = activeQuestData.steps[clamped];
+      if (step) {
+        mapRef.current?.flyToPoint(step.lat, step.lng, 6);
+      }
+    },
+    [activeQuestData],
+  );
+
+  const handleQuestCompleteAndNext = useCallback(() => {
+    if (!activeQuestData) return;
+    const cur = activeQuestData.steps[activeQuestData.activeStepIndex];
+    if (cur && !sync.collected.has(cur.storeId)) {
+      sync.toggleCollected(cur.storeId);
+    }
+    if (activeQuestData.activeStepIndex + 1 < activeQuestData.steps.length) {
+      handleSelectQuestStep(activeQuestData.activeStepIndex + 1);
+    }
+  }, [activeQuestData, sync, handleSelectQuestStep]);
+
   const handleApplyPreset = useCallback(
     (presetId: string) => {
       if (!dataset) return;
@@ -468,6 +540,7 @@ export const App: React.FC = () => {
       setRoutePoints([]);
       setRouteMeters(0);
     } else {
+      setActiveQuestId(null);
       setRouteOpen(true);
       rebuildRoute(routeMaxStops);
     }
@@ -560,6 +633,7 @@ export const App: React.FC = () => {
 
   const navItems: { id: AppTab; ru: string; en: string; icon: React.ReactNode }[] = [
     { id: 'map', ru: 'Карта', en: 'Map', icon: <MapIcon size={17} /> },
+    { id: 'quests', ru: 'Квесты', en: 'Quests', icon: <Compass size={17} /> },
     { id: 'vehicles', ru: 'Авто', en: 'Cars', icon: <Car size={17} /> },
     { id: 'checklist', ru: '100%', en: '100%', icon: <CheckSquare size={17} /> },
     { id: 'endings', ru: 'Финал', en: 'Endings', icon: <GitBranch size={17} /> },
@@ -567,7 +641,7 @@ export const App: React.FC = () => {
   ];
 
   const activeTabMeta = navItems.find((n) => n.id === activeTab) || navItems[0];
-  const fabElevated = isMobile && (Boolean(selectedPoint) || routeOpen);
+  const fabElevated = isMobile && (Boolean(selectedPoint) || routeOpen || Boolean(activeQuestData));
 
   return (
     <div
@@ -588,6 +662,7 @@ export const App: React.FC = () => {
         collected={sync.collected}
         selectedUid={selectedPoint?.uid ?? null}
         routePoints={routePoints}
+        activeQuest={activeQuestData}
         clustering={filters.clustering}
         isMobile={isMobile}
         initialView={
@@ -606,6 +681,7 @@ export const App: React.FC = () => {
           )
         }
         onSelectPoint={handleSelectFromCanvas}
+        onSelectQuestStep={handleSelectQuestStep}
         onEmptyTap={() => {
           if (isMobile && selectedPoint) {
             setSelectedPoint(null);
@@ -904,6 +980,16 @@ export const App: React.FC = () => {
       </div>
 
       {/* Sub-Page Workspaces Over Mounted Map */}
+      {activeTab === 'quests' && (
+        <QuestsView
+          lang={lang}
+          dataset={dataset}
+          collected={sync.collected}
+          onToggleCollected={sync.toggleCollected}
+          onStartQuestOnMap={handleOpenQuestOnMap}
+        />
+      )}
+
       {activeTab === 'vehicles' && (
         <VehiclesView
           lang={lang}
@@ -923,6 +1009,7 @@ export const App: React.FC = () => {
           onToggleCollected={sync.toggleCollected}
           onShowOnMap={handleShowPointByUid}
           onFilterCategoriesOnMap={handleFilterMilestoneOnMap}
+          onOpenQuest={(qId) => handleOpenQuestOnMap(qId)}
           onOpenEndings={() => setActiveTab('endings')}
         />
       )}
@@ -1119,6 +1206,26 @@ export const App: React.FC = () => {
         onClose={() => setFilterOpen(false)}
       />
 
+      {/* Active Quest Route Navigator on Map */}
+      {activeTab === 'map' && activeQuestData && (
+        <QuestOverlayBar
+          quest={activeQuestData.quest}
+          steps={activeQuestData.steps}
+          activeStepIndex={activeQuestData.activeStepIndex}
+          collected={sync.collected}
+          lang={lang}
+          onSelectStep={handleSelectQuestStep}
+          onToggleStepCollected={sync.toggleCollected}
+          onCompleteAndNext={handleQuestCompleteAndNext}
+          onFitRoute={() =>
+            mapRef.current?.fitBounds(
+              activeQuestData.steps.map((s) => [s.lat, s.lng] as [number, number]),
+            )
+          }
+          onClose={() => setActiveQuestId(null)}
+        />
+      )}
+
       {/* Non-Blocking 3-Snap Mobile Bottom Sheet / Desktop Right Inspector */}
       {activeTab === 'map' && (
         <MarkerSheet
@@ -1133,6 +1240,7 @@ export const App: React.FC = () => {
           onSaveNote={sync.setNote}
           onDeleteCustomPin={handleDeleteCustomPin}
           onZoomMax={(pt) => mapRef.current?.flyToPoint(pt.lat, pt.lng, 8)}
+          onOpenQuest={handleOpenQuestOnMap}
           onSendBeacon={(pt) => sync.sendPointBeacon(pt, lang)}
           canSendBeacon={sync.syncStatus !== 'offline'}
           onClose={() => setSelectedPoint(null)}

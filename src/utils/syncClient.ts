@@ -155,10 +155,16 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
   activeIdRef.current = activeProfileId;
 
   const clockOffsetRef = useRef(0);
+  const lastStampRef = useRef(0);
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirtyProfileRef = useRef<string | null>(null);
 
-  const stampedNow = useCallback(() => Math.round(Date.now() + clockOffsetRef.current), []);
+  const stampedNow = useCallback(() => {
+    const raw = Math.round(Date.now() + clockOffsetRef.current);
+    const mono = raw > lastStampRef.current ? raw : lastStampRef.current + 1;
+    lastStampRef.current = mono;
+    return mono;
+  }, []);
 
   const updateClockOffset = useCallback((serverNow?: number) => {
     if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {

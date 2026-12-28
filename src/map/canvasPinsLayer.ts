@@ -37,8 +37,12 @@ export class CanvasPinsOverlay {
 
   private callbacks: CanvasPinsCallbacks;
 
-  // Touch / click tracking to distinguish map drag from clean tap
-  private pointerDownPos: { x: number; y: number; time: number } | null = null;
+  // Touch / click tracking to distinguish map drag & multi-touch pinch from clean tap
+  private pointerDownPos: { x: number; y: number; time: number; pointerId: number } | null = null;
+  private activePointers = new Set<number>();
+  private hadMultiTouch = false;
+  private lastValidTap: { x: number; y: number; time: number; isTouch: boolean } | null = null;
+  private wasDragged = false;
 
   constructor(map: L.Map, callbacks: CanvasPinsCallbacks) {
     this.map = map;
@@ -89,7 +93,9 @@ export class CanvasPinsOverlay {
     const container = this.map.getContainer();
     container.addEventListener('pointerdown', this.onPointerDown, { passive: true });
     container.addEventListener('pointerup', this.onPointerUp, { passive: true });
+    container.addEventListener('pointercancel', this.onPointerCancel, { passive: true });
     container.addEventListener('pointermove', this.onPointerMove, { passive: true });
+    container.addEventListener('click', this.onClick);
   }
 
   public destroy(): void {
@@ -100,7 +106,9 @@ export class CanvasPinsOverlay {
     const container = this.map.getContainer();
     container.removeEventListener('pointerdown', this.onPointerDown);
     container.removeEventListener('pointerup', this.onPointerUp);
+    container.removeEventListener('pointercancel', this.onPointerCancel);
     container.removeEventListener('pointermove', this.onPointerMove);
+    container.removeEventListener('click', this.onClick);
 
     this.canvas.remove();
   }
@@ -444,33 +452,101 @@ export class CanvasPinsOverlay {
     if (!(target instanceof HTMLElement)) return false;
     return Boolean(
       target.closest(
-        'button, a, input, select, textarea, .g6-region-pill, .leaflet-control, .ui-overlay',
+        'button, a, input, select, textarea, .g6-region-pill, .g6-qstep-pin, .leaflet-control, .ui-overlay',
       ),
     );
   }
 
   private onPointerDown = (ev: PointerEvent): void => {
     if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+    this.activePointers.add(ev.pointerId);
+
+    // Multi-touch pinch detected — cancel any pending single-finger tap
+    if (this.activePointers.size > 1) {
+      this.hadMultiTouch = true;
+      this.pointerDownPos = null;
+      this.lastValidTap = null;
+      return;
+    }
+
+    this.hadMultiTouch = false;
+    this.wasDragged = false;
+
     if (this.isInteractiveTarget(ev.target)) {
       this.pointerDownPos = null;
       return;
     }
-    this.pointerDownPos = { x: ev.clientX, y: ev.clientY, time: performance.now() };
+    this.pointerDownPos = {
+      x: ev.clientX,
+      y: ev.clientY,
+      time: performance.now(),
+      pointerId: ev.pointerId,
+    };
+  };
+
+  private onPointerCancel = (ev: PointerEvent): void => {
+    this.activePointers.delete(ev.pointerId);
+    this.pointerDownPos = null;
+    this.lastValidTap = null;
   };
 
   private onPointerUp = (ev: PointerEvent): void => {
-    if (!this.pointerDownPos) return;
+    this.activePointers.delete(ev.pointerId);
+
+    if (this.hadMultiTouch) {
+      if (this.activePointers.size === 0) {
+        this.hadMultiTouch = false;
+      }
+      this.pointerDownPos = null;
+      this.lastValidTap = null;
+      return;
+    }
+
+    if (!this.pointerDownPos || this.pointerDownPos.pointerId !== ev.pointerId) return;
     const dx = ev.clientX - this.pointerDownPos.x;
     const dy = ev.clientY - this.pointerDownPos.y;
     const dt = performance.now() - this.pointerDownPos.time;
     this.pointerDownPos = null;
 
-    // Ignore drags or long-presses (> 500ms)
-    if (Math.hypot(dx, dy) > 10 || dt > 500) return;
-    if (this.isInteractiveTarget(ev.target)) return;
+    if (Math.hypot(dx, dy) > 10 || dt > 500 || this.isInteractiveTarget(ev.target)) {
+      this.wasDragged = true;
+      this.lastValidTap = null;
+      return;
+    }
+
+    // Record clean tap; actual selection runs on terminal `click` event so
+    // a freshly mounted bottom sheet can NEVER receive a synthesized ghost click.
+    this.lastValidTap = {
+      x: ev.clientX,
+      y: ev.clientY,
+      time: performance.now(),
+      isTouch: ev.pointerType === 'touch' || this.isMobile,
+    };
+  };
+
+  private onClick = (ev: MouseEvent): void => {
+    if (this.isInteractiveTarget(ev.target)) {
+      this.lastValidTap = null;
+      return;
+    }
+
+    const tap = this.lastValidTap;
+    this.lastValidTap = null;
+
+    if (this.wasDragged) {
+      this.wasDragged = false;
+      return;
+    }
+
+    // If a pointerup happened, ensure this click matches it cleanly
+    if (tap) {
+      const age = performance.now() - tap.time;
+      const dist = Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y);
+      if (age > 450 || dist > 20) return;
+    }
 
     const containerPt = this.map.mouseEventToContainerPoint(ev);
-    const isTouch = ev.pointerType === 'touch' || this.isMobile;
+    const isTouch = tap ? tap.isTouch : this.isMobile;
     const hitRadius = isTouch ? 28 : 18;
 
     this.handleHitTest(containerPt, hitRadius);
