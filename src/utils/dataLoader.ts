@@ -1,4 +1,5 @@
 import { ASSETS, resolveAssetPath } from '../config/assets';
+import { canonicalizeRandomEventRu } from '../data/randomEventCanonical';
 import {
   CatalogVehicleEntry,
   CategoryMeta,
@@ -214,8 +215,15 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       catId === 29144 || Boolean(linkedVeh?.missable) || MISSABLE_REGEX.test(combinedText);
     const isNight = NIGHT_REGEX.test(combinedText);
 
-    const cleanTitleRu = stripCategoryPrefix(titleRu || titleEn, cat?.ru);
+    let cleanTitleRu = stripCategoryPrefix(titleRu || titleEn, cat?.ru);
     const cleanTitleEn = stripCategoryPrefix(titleEn || titleRu, cat?.en);
+    let finalDescRu = cleanDescRu;
+
+    if (catId === 10279) {
+      const canon = canonicalizeRandomEventRu(cleanTitleRu, finalDescRu);
+      cleanTitleRu = canon.titleRu;
+      finalDescRu = canon.descRu;
+    }
 
     const uid = `m_${id}`;
     const pt: MapPoint = {
@@ -231,7 +239,7 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       wz,
       titleRu: cleanTitleRu,
       titleEn: cleanTitleEn,
-      descRu: cleanDescRu,
+      descRu: finalDescRu,
       descEn: cleanDescEn,
       catRu: cat?.ru ?? 'Метка',
       catEn: cat?.en ?? 'Marker',
@@ -243,11 +251,81 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       isCore: !extraMarkerIds.has(id),
       isNight,
       isMissable,
-      searchText: `${cleanTitleRu} ${cleanTitleEn} ${cat?.ru ?? ''} ${cat?.en ?? ''} ${linkedVeh?.proto ?? ''} ${linkedVeh?.code ?? ''} ${cleanDescRu.slice(0, 160)}`.toLowerCase(),
+      searchText: `${cleanTitleRu} ${cleanTitleEn} ${cat?.ru ?? ''} ${cat?.en ?? ''} ${linkedVeh?.proto ?? ''} ${linkedVeh?.code ?? ''} ${finalDescRu.slice(0, 160)}`.toLowerCase(),
     };
 
     points.push(pt);
     pointByUid.set(uid, pt);
+  }
+
+  // Unify titleEn, descRu & descEn across multi-spawn dynamic Random Events (catId === 10279)
+  // so every spawn point of the same dynamic event shows one consistent title and best description.
+  const reByTitleKey = new Map<string, MapPoint[]>();
+  for (const pt of points) {
+    if (pt.kind !== 'marker' || pt.catId !== 10279) continue;
+    const key = pt.titleRu.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!key) continue;
+    let list = reByTitleKey.get(key);
+    if (!list) {
+      list = [];
+      reByTitleKey.set(key, list);
+    }
+    list.push(pt);
+  }
+
+  const isStubDesc = (d: string) =>
+    !d || d.length < 18 || /^Район:/i.test(d) || /^Случайная встреча:.*\(точка \d+\)\.?$/i.test(d);
+
+  for (const groupPts of reByTitleKey.values()) {
+    if (groupPts.length < 2) continue;
+
+    // Pick best Russian & English descriptions (prefer original isCore markers with full walkthroughs)
+    const pickBest = (getter: (p: MapPoint) => string): string => {
+      let bestCore = '';
+      let bestAny = '';
+      for (const p of groupPts) {
+        const txt = getter(p).trim();
+        if (!txt) continue;
+        if (p.isCore && !isStubDesc(txt) && txt.length > bestCore.length) {
+          bestCore = txt;
+        }
+        if (!isStubDesc(txt) && txt.length > bestAny.length) {
+          bestAny = txt;
+        }
+      }
+      if (bestCore) return bestCore;
+      if (bestAny) return bestAny;
+      for (const p of groupPts) {
+        const txt = getter(p).trim();
+        if (txt.length > bestAny.length) bestAny = txt;
+      }
+      return bestAny;
+    };
+
+    const canonicalDescRu = pickBest((p) => p.descRu);
+    const canonicalDescEn = pickBest((p) => p.descEn);
+
+    // Pick canonical EN title (prefer non-"Random Events #..." core title)
+    let canonicalTitleEn = groupPts[0].titleEn;
+    for (const p of groupPts) {
+      if (p.isCore && p.titleEn && !/^Random Events #/i.test(p.titleEn)) {
+        canonicalTitleEn = p.titleEn;
+        break;
+      }
+    }
+    if (/^Random Events #/i.test(canonicalTitleEn)) {
+      const cleanEn = groupPts.find((p) => p.titleEn && !/^Random Events #/i.test(p.titleEn));
+      if (cleanEn) canonicalTitleEn = cleanEn.titleEn;
+    }
+
+    const canonicalTitleRu = groupPts[0].titleRu;
+    for (const p of groupPts) {
+      p.titleRu = canonicalTitleRu;
+      p.titleEn = canonicalTitleEn;
+      if (canonicalDescRu) p.descRu = canonicalDescRu;
+      if (canonicalDescEn) p.descEn = canonicalDescEn;
+      p.searchText = `${p.titleRu} ${p.titleEn} ${p.catRu} ${p.catEn} ${p.vehicle?.proto ?? ''} ${p.vehicle?.code ?? ''} ${p.descRu.slice(0, 160)}`.toLowerCase();
+    }
   }
 
   // 2. Curated Top-45 Vehicles (v_*)
