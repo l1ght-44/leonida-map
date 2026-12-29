@@ -5206,3 +5206,217 @@ button {
     bottom: calc(66px + var(--safe-bottom));
   }
 }
+
+/* =========================================
+   Delete / Hide Duplicate Markers & Restore UI
+   ========================================= */
+
+.btn-danger-outline.subtle-hide-btn {
+  margin-top: 2px;
+  height: 38px;
+  border-color: rgba(239, 68, 68, 0.34);
+  background: rgba(239, 68, 68, 0.06);
+  color: #fca5a5;
+  font-size: 12.5px;
+}
+
+.btn-danger-outline.subtle-hide-btn:hover {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.65);
+  color: #fecaca;
+}
+
+.undo-hide-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(22px + var(--safe-bottom));
+  transform: translateX(-50%);
+  z-index: 1060;
+  max-width: min(460px, calc(100vw - 24px));
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: rgba(15, 20, 34, 0.96);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.undo-hide-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.undo-hide-text strong {
+  color: #ffffff;
+}
+
+.btn-undo-hide {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 9px;
+  background: rgba(34, 211, 238, 0.18);
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  color: var(--accent-cyan);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.btn-undo-hide:hover {
+  background: rgba(34, 211, 238, 0.28);
+}
+
+.hidden-pins-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.btn-restore-all {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgba(34, 211, 238, 0.14);
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  color: var(--accent-cyan);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn-restore-all:hover {
+  background: rgba(34, 211, 238, 0.24);
+}
+
+.restore-confirm-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-restore-confirm-yes {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--accent-cyan);
+  color: #04131a;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.hidden-pins-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.hidden-pin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+}
+
+.hidden-pin-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+}
+
+.hidden-pin-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hidden-pin-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hidden-pin-cat {
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn-restore-one {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  color: #6ee7b7;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.btn-restore-one:hover {
+  background: rgba(16, 185, 129, 0.25);
+}
+
+.filter-hidden-banner {
+  margin-top: 4px;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 11px;
+  border-radius: 11px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.filter-hidden-banner:hover {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+@media (max-width: 959px) {
+  .undo-hide-toast {
+    bottom: calc(74px + var(--safe-bottom));
+  }
+}

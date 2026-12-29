@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   Smartphone,
   Trash2,
   Upload,
@@ -21,16 +22,18 @@ import {
   X,
 } from 'lucide-react';
 import { isLocalProxy } from '../config/assets';
-import { CustomPin, Lang, NormalizedDataset } from '../types/map';
+import { CustomPin, Lang, MapPoint, NormalizedDataset } from '../types/map';
 import { GistSyncConfig, SyncServerInfo } from '../types/sync';
 import { createPrivateGist, loadGistConfig, saveGistConfig, syncWithGist } from '../utils/gistSync';
 import { exportBackupJson, parseImportedBackup } from '../utils/storage';
 import { LeonidaSyncApi } from '../utils/syncClient';
 import { PwaInstallState } from '../utils/usePwaInstall';
+import { AtlasIcon } from './AtlasIcon';
 
 interface ProgressModalProps {
   open: boolean;
   initialTab?: 'sync' | 'progress';
+  focusHidden?: boolean;
   lang: Lang;
   dataset: NormalizedDataset;
   sync: LeonidaSyncApi;
@@ -39,12 +42,14 @@ interface ProgressModalProps {
   onFlyToCustomPin: (pin: CustomPin) => void;
   onDeleteCustomPin: (id: string) => void;
   onAddCustomPinAtCenter: () => void;
+  onRestoreAndShowPoint?: (pt: MapPoint) => void;
   onClose: () => void;
 }
 
 export const ProgressModal: React.FC<ProgressModalProps> = ({
   open,
   initialTab = 'sync',
+  focusHidden = false,
   lang,
   dataset,
   sync,
@@ -53,6 +58,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
   onFlyToCustomPin,
   onDeleteCustomPin,
   onAddCustomPinAtCenter,
+  onRestoreAndShowPoint,
   onClose,
 }) => {
   const [tab, setTab] = useState<'sync' | 'progress'>(initialTab);
@@ -71,8 +77,19 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const gistBodyRef = useRef<HTMLDivElement | null>(null);
+  const hiddenSectionRef = useRef<HTMLDivElement | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmRestoreAll, setConfirmRestoreAll] = useState(false);
+  const [hiddenSearch, setHiddenSearch] = useState('');
+
+  useEffect(() => {
+    if (open && tab === 'progress' && focusHidden && hiddenSectionRef.current) {
+      setTimeout(() => {
+        hiddenSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  }, [open, tab, focusHidden]);
 
   useEffect(() => {
     if (gistOpen && gistBodyRef.current) {
@@ -130,11 +147,39 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
     return { interiors, events, eggs, curated, codes };
   }, [sync.collected, dataset]);
 
+  const hiddenEntries = useMemo(() => {
+    const list: { uid: string; point: MapPoint | null; title: string; cat: string }[] = [];
+    for (const uid of sync.hidden) {
+      const pt = dataset.pointByUid.get(uid) ?? null;
+      list.push({
+        uid,
+        point: pt,
+        title: pt ? (lang === 'ru' ? pt.titleRu : pt.titleEn) : uid,
+        cat: pt ? (lang === 'ru' ? pt.catRu : pt.catEn) : lang === 'ru' ? 'Метка' : 'Marker',
+      });
+    }
+    return list;
+  }, [sync.hidden, dataset, lang]);
+
+  const filteredHiddenEntries = useMemo(() => {
+    const q = hiddenSearch.trim().toLowerCase();
+    if (!q) return hiddenEntries;
+    return hiddenEntries.filter(
+      (e) => e.title.toLowerCase().includes(q) || e.cat.toLowerCase().includes(q),
+    );
+  }, [hiddenEntries, hiddenSearch]);
+
   if (!open) return null;
 
-  const totalItems = dataset.points.length;
+  const totalItems = Math.max(0, dataset.points.length - sync.hidden.size);
   const collectedTotal = sync.collected.size;
   const pct = totalItems > 0 ? ((collectedTotal / totalItems) * 100).toFixed(1) : '0.0';
+  const totalEvents = dataset.categoryMap.get(10279)?.count ?? 0;
+  const totalEggs = dataset.categoryMap.get(10362)?.count ?? 0;
+  const totalInteriors = [99101, 99102, 99103, 99104].reduce(
+    (sum, id) => sum + (dataset.categoryMap.get(id)?.count ?? 0),
+    0,
+  );
 
   const handleCopyUrl = (url: string) => {
     navigator.clipboard?.writeText(url);
@@ -159,7 +204,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
   };
 
   const handleExport = () => {
-    const json = exportBackupJson(sync.collected, sync.customPins, sync.notes);
+    const json = exportBackupJson(sync.collected, sync.customPins, sync.notes, sync.hidden);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -649,15 +694,21 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                   </div>
                   <div className="mini-stat">
                     <span>{lang === 'ru' ? 'События' : 'Events'}</span>
-                    <strong>{stats.events} / 204</strong>
+                    <strong>
+                      {stats.events} / {totalEvents}
+                    </strong>
                   </div>
                   <div className="mini-stat">
                     <span>{lang === 'ru' ? 'Пасхалки' : 'Easter Eggs'}</span>
-                    <strong>{stats.eggs} / 83</strong>
+                    <strong>
+                      {stats.eggs} / {totalEggs}
+                    </strong>
                   </div>
                   <div className="mini-stat">
                     <span>{lang === 'ru' ? 'Помещения' : 'Interiors'}</span>
-                    <strong>{stats.interiors} / 1304</strong>
+                    <strong>
+                      {stats.interiors} / {totalInteriors}
+                    </strong>
                   </div>
                   <div className="mini-stat">
                     <span>{lang === 'ru' ? 'Заметки' : 'Notes'}</span>
@@ -749,6 +800,139 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                       </div>
                     ))}
                   </div>
+                )}
+              </div>
+
+              {/* User-Deleted / Hidden Markers Manager (Selective & Full Restore) */}
+              <div ref={hiddenSectionRef} className="hidden-pins-section">
+                <div className="custom-pins-header">
+                  <span className="section-label">
+                    {lang === 'ru'
+                      ? `Удалённые метки (${sync.hidden.size})`
+                      : `Deleted Markers (${sync.hidden.size})`}
+                  </span>
+                  {sync.hidden.size > 0 &&
+                    (!confirmRestoreAll ? (
+                      <button
+                        type="button"
+                        className="btn-restore-all"
+                        onClick={() => {
+                          if (sync.hidden.size === 1) {
+                            sync.restoreAllHidden();
+                          } else {
+                            setConfirmRestoreAll(true);
+                          }
+                        }}
+                      >
+                        <RotateCcw size={13} />
+                        <span>
+                          {lang === 'ru'
+                            ? `Восстановить все (${sync.hidden.size})`
+                            : `Restore All (${sync.hidden.size})`}
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="restore-confirm-inline">
+                        <button
+                          type="button"
+                          className="btn-restore-confirm-yes"
+                          onClick={() => {
+                            sync.restoreAllHidden();
+                            setConfirmRestoreAll(false);
+                            setHiddenSearch('');
+                          }}
+                        >
+                          {lang === 'ru' ? 'Да, все' : 'Yes, all'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-cancel-sm"
+                          onClick={() => setConfirmRestoreAll(false)}
+                        >
+                          {lang === 'ru' ? 'Отмена' : 'Cancel'}
+                        </button>
+                      </div>
+                    ))}
+                </div>
+
+                {sync.hidden.size === 0 ? (
+                  <p className="custom-pin-tip">
+                    {lang === 'ru'
+                      ? 'Вы можете точечно удалить любой дубль в карточке метки — здесь его можно будет восстановить выборочно или вернуть все сразу.'
+                      : 'You can delete any duplicate marker from its card — restore them individually or all at once here.'}
+                  </p>
+                ) : (
+                  <>
+                    {sync.hidden.size > 5 && (
+                      <div className="cat-filter-search">
+                        <Search size={14} />
+                        <input
+                          type="search"
+                          value={hiddenSearch}
+                          onChange={(e) => setHiddenSearch(e.target.value)}
+                          placeholder={
+                            lang === 'ru'
+                              ? 'Поиск среди удалённых меток...'
+                              : 'Search deleted markers...'
+                          }
+                        />
+                        {hiddenSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setHiddenSearch('')}
+                            aria-label="Clear"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="hidden-pins-list">
+                      {filteredHiddenEntries.map((item) => (
+                        <div key={item.uid} className="hidden-pin-row">
+                          <button
+                            type="button"
+                            className="hidden-pin-info"
+                            onClick={() => {
+                              sync.restorePoint(item.uid);
+                              if (item.point && onRestoreAndShowPoint) {
+                                onRestoreAndShowPoint(item.point);
+                                onClose();
+                              }
+                            }}
+                            title={
+                              lang === 'ru'
+                                ? 'Восстановить и показать на карте'
+                                : 'Restore and show on map'
+                            }
+                          >
+                            {item.point && (
+                              <AtlasIcon
+                                rect={item.point.rect}
+                                color={item.point.color}
+                                size={22}
+                                badgeText={item.point.badgeLabel}
+                              />
+                            )}
+                            <div className="hidden-pin-text">
+                              <span className="hidden-pin-title">{item.title}</span>
+                              <span className="hidden-pin-cat">{item.cat}</span>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-restore-one"
+                            onClick={() => sync.restorePoint(item.uid)}
+                            title={lang === 'ru' ? 'Восстановить метку' : 'Restore marker'}
+                          >
+                            <RotateCcw size={13} />
+                            <span>{lang === 'ru' ? 'Вернуть' : 'Restore'}</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </>
                 )}
               </div>
 

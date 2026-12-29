@@ -19,6 +19,7 @@ import {
   Monitor,
   Moon,
   Plus,
+  RotateCcw,
   Route,
   Search,
   SlidersHorizontal,
@@ -172,6 +173,9 @@ export const App: React.FC = () => {
   const [layersOpen, setLayersOpen] = useState(false);
   const [progressOpen, setProgressOpen] = useState(false);
   const [progressInitialTab, setProgressInitialTab] = useState<'sync' | 'progress'>('sync');
+  const [progressFocusHidden, setProgressFocusHidden] = useState(false);
+  const [undoHideToast, setUndoHideToast] = useState<{ uid: string; title: string } | null>(null);
+  const undoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pendingCustomCoords, setPendingCustomCoords] = useState<{
     lat: number;
     lng: number;
@@ -302,12 +306,16 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Merge dataset points + custom personal pins
+  // Merge dataset points (excluding user-hidden/deleted markers) + custom personal pins
   const allPoints = useMemo(() => {
     if (!dataset) return [];
-    if (sync.customPins.length === 0) return dataset.points;
-    return [...sync.customPins.map(customPinToMapPoint), ...dataset.points];
-  }, [dataset, sync.customPins]);
+    const base =
+      sync.hidden.size === 0
+        ? dataset.points
+        : dataset.points.filter((p) => !sync.hidden.has(p.uid));
+    if (sync.customPins.length === 0) return base;
+    return [...sync.customPins.map(customPinToMapPoint), ...base];
+  }, [dataset, sync.customPins, sync.hidden]);
 
   // Filtered points for rendering on Canvas
   const visiblePoints = useMemo(() => {
@@ -341,12 +349,12 @@ export const App: React.FC = () => {
       out.push(p);
     }
 
-    if (selectedPoint && !includedSelected) {
+    if (selectedPoint && !includedSelected && !sync.hidden.has(selectedPoint.uid)) {
       out.push(selectedPoint);
     }
 
     return out;
-  }, [dataset, allPoints, filters, sync.collected, selectedPoint]);
+  }, [dataset, allPoints, filters, sync.collected, sync.hidden, selectedPoint]);
 
   const uncollectedCandidates = useMemo(
     () => visiblePoints.filter((p) => !sync.collected.has(p.uid)),
@@ -599,6 +607,37 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleHidePoint = (pt: MapPoint) => {
+    sync.hidePoint(pt.uid);
+    setSelectedPoint(null);
+    setNearbyPoints((prev) => prev.filter((p) => p.uid !== pt.uid));
+    if (undoHideTimerRef.current) clearTimeout(undoHideTimerRef.current);
+    setUndoHideToast({
+      uid: pt.uid,
+      title: lang === 'ru' ? pt.titleRu : pt.titleEn,
+    });
+    undoHideTimerRef.current = setTimeout(() => {
+      setUndoHideToast(null);
+      undoHideTimerRef.current = null;
+    }, 6000);
+  };
+
+  const handleUndoHide = () => {
+    if (!undoHideToast) return;
+    const uid = undoHideToast.uid;
+    sync.restorePoint(uid);
+    if (undoHideTimerRef.current) {
+      clearTimeout(undoHideTimerRef.current);
+      undoHideTimerRef.current = null;
+    }
+    setUndoHideToast(null);
+    const pt = dataset?.pointByUid.get(uid);
+    if (pt) {
+      setSelectedPoint(pt);
+      setNearbyPoints([pt]);
+    }
+  };
+
   const handleAcceptBeacon = () => {
     const b = sync.incomingBeacon;
     if (!b || !dataset) return;
@@ -698,6 +737,28 @@ export const App: React.FC = () => {
         onZoomChange={setUiZoom}
         onViewMoveEnd={handleViewMoveEnd}
       />
+
+      {/* Undo Toast after Deleting / Hiding a Duplicate Marker */}
+      {undoHideToast && (
+        <div className="undo-hide-toast ui-overlay" role="status">
+          <span className="undo-hide-text">
+            {lang === 'ru' ? 'Метка удалена:' : 'Marker deleted:'}{' '}
+            <strong>{undoHideToast.title}</strong>
+          </span>
+          <button type="button" className="btn-undo-hide" onClick={handleUndoHide}>
+            <RotateCcw size={14} />
+            <span>{lang === 'ru' ? 'Отменить' : 'Undo'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn-beacon-close"
+            onClick={() => setUndoHideToast(null)}
+            aria-label="Close"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Incoming Device Beacon Toast */}
       {sync.incomingBeacon && (
@@ -858,6 +919,7 @@ export const App: React.FC = () => {
                   className="hud-progress-pill"
                   onClick={() => {
                     setProgressInitialTab('sync');
+                    setProgressFocusHidden(false);
                     setProgressOpen(true);
                   }}
                   title={
@@ -869,7 +931,8 @@ export const App: React.FC = () => {
                   <span className={`sync-dot status-${sync.syncStatus}`} />
                   <CheckCircle2 size={17} color="#10b981" />
                   <span>
-                    {sync.collected.size} <small>/ {dataset.points.length}</small>
+                    {sync.collected.size}{' '}
+                    <small>/ {Math.max(0, dataset.points.length - sync.hidden.size)}</small>
                   </span>
                 </button>
 
@@ -1220,11 +1283,17 @@ export const App: React.FC = () => {
         filters={filters}
         collected={sync.collected}
         customCount={sync.customPins.length}
+        hiddenCount={sync.hidden.size}
         visibleCount={visiblePoints.length}
         onApplyPreset={handleApplyPreset}
         onToggleCategory={handleToggleCategory}
         onToggleGroup={handleToggleGroup}
         onUpdateFilter={handleUpdateFilter}
+        onOpenHiddenManager={() => {
+          setProgressInitialTab('progress');
+          setProgressFocusHidden(true);
+          setProgressOpen(true);
+        }}
         onClose={() => setFilterOpen(false)}
       />
 
@@ -1261,6 +1330,7 @@ export const App: React.FC = () => {
           onToggleCollected={sync.toggleCollected}
           onSaveNote={sync.setNote}
           onDeleteCustomPin={handleDeleteCustomPin}
+          onHidePoint={handleHidePoint}
           onZoomMax={(pt) => mapRef.current?.flyToPoint(pt.lat, pt.lng, 8)}
           onOpenQuest={handleOpenQuestOnMap}
           onSendBeacon={(pt) => sync.sendPointBeacon(pt, lang)}
@@ -1318,6 +1388,7 @@ export const App: React.FC = () => {
       <ProgressModal
         open={progressOpen}
         initialTab={progressInitialTab}
+        focusHidden={progressFocusHidden}
         lang={lang}
         dataset={dataset}
         sync={sync}
@@ -1333,7 +1404,13 @@ export const App: React.FC = () => {
           const c = mapRef.current?.getCenter() ?? { lat: -132, lng: 160 };
           setPendingCustomCoords(c);
         }}
-        onClose={() => setProgressOpen(false)}
+        onRestoreAndShowPoint={(pt) => {
+          handleJumpToPoint(pt, 6);
+        }}
+        onClose={() => {
+          setProgressOpen(false);
+          setProgressFocusHidden(false);
+        }}
       />
 
       {/* Create Custom Pin Dialog */}

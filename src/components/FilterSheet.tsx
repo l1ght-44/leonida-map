@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { FilterState, Lang, NormalizedDataset } from '../types/map';
 import { PRESETS, formatPresetLabel } from '../utils/presets';
 import { AtlasIcon } from './AtlasIcon';
@@ -12,11 +12,13 @@ interface FilterSheetProps {
   filters: FilterState;
   collected: Set<string>;
   customCount: number;
+  hiddenCount?: number;
   visibleCount: number;
   onApplyPreset: (presetId: string) => void;
   onToggleCategory: (catId: number) => void;
   onToggleGroup: (groupId: number) => void;
   onUpdateFilter: (patch: Partial<FilterState>) => void;
+  onOpenHiddenManager?: () => void;
   onClose: () => void;
 }
 
@@ -28,11 +30,13 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
   filters,
   collected,
   customCount,
+  hiddenCount = 0,
   visibleCount,
   onApplyPreset,
   onToggleCategory,
   onToggleGroup,
   onUpdateFilter,
+  onOpenHiddenManager,
   onClose,
 }) => {
   const [catQuery, setCatQuery] = useState('');
@@ -210,6 +214,24 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
               />
               <span className="ios-switch" />
             </label>
+
+            {hiddenCount > 0 && onOpenHiddenManager && (
+              <button
+                type="button"
+                className="filter-hidden-banner"
+                onClick={() => {
+                  onClose();
+                  onOpenHiddenManager();
+                }}
+              >
+                <RotateCcw size={15} />
+                <span>
+                  {lang === 'ru'
+                    ? `Удалённые метки (${hiddenCount}) — восстановить…`
+                    : `Deleted Markers (${hiddenCount}) — restore…`}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 

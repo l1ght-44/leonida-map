@@ -101,6 +101,7 @@ export interface LeonidaSyncApi {
   collected: Set<string>;
   customPins: CustomPin[];
   notes: Record<string, string>;
+  hidden: Set<string>;
   activeProfileId: string;
   activeProfileName: string;
   activeProfile: SyncProfileData;
@@ -113,6 +114,9 @@ export interface LeonidaSyncApi {
   incomingBeacon: BeaconPayload | null;
   dismissBeacon: () => void;
   toggleCollected: (uid: string) => void;
+  hidePoint: (uid: string) => void;
+  restorePoint: (uid: string) => void;
+  restoreAllHidden: () => void;
   addOrUpdateCustomPin: (pin: CustomPin) => void;
   deleteCustomPin: (id: string) => void;
   setNote: (uid: string, text: string) => void;
@@ -120,6 +124,7 @@ export interface LeonidaSyncApi {
     collected: string[];
     customPins?: CustomPin[];
     notes?: Record<string, string>;
+    hidden?: string[];
   }) => void;
   applyMergedProfile: (profile: SyncProfileData, pushToServer?: boolean) => void;
   resetCurrentProfile: () => void;
@@ -508,11 +513,56 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     [mutateActive],
   );
 
+  const hidePoint = useCallback(
+    (uid: string) => {
+      mutateActive((p, t) => ({
+        ...p,
+        updatedAt: t,
+        hidden: {
+          ...(p.hidden || {}),
+          [uid]: { v: true, t },
+        },
+      }));
+    },
+    [mutateActive],
+  );
+
+  const restorePoint = useCallback(
+    (uid: string) => {
+      mutateActive((p, t) => ({
+        ...p,
+        updatedAt: t,
+        hidden: {
+          ...(p.hidden || {}),
+          [uid]: { v: false, t },
+        },
+      }));
+    },
+    [mutateActive],
+  );
+
+  const restoreAllHidden = useCallback(() => {
+    mutateActive((p, t) => {
+      const nextHidden = { ...(p.hidden || {}) };
+      for (const uid of Object.keys(nextHidden)) {
+        if (nextHidden[uid]?.v) {
+          nextHidden[uid] = { v: false, t };
+        }
+      }
+      return {
+        ...p,
+        updatedAt: t,
+        hidden: nextHidden,
+      };
+    });
+  }, [mutateActive]);
+
   const importBulk = useCallback(
     (data: {
       collected: string[];
       customPins?: CustomPin[];
       notes?: Record<string, string>;
+      hidden?: string[];
     }) => {
       mutateActive((p, t) => {
         const nextCol = { ...p.collected };
@@ -531,12 +581,19 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
             nextNotes[key] = { v: data.notes[key], t };
           }
         }
+        const nextHidden = { ...(p.hidden || {}) };
+        if (data.hidden) {
+          for (const uid of data.hidden) {
+            nextHidden[uid] = { v: true, t };
+          }
+        }
         return {
           ...p,
           updatedAt: t,
           collected: nextCol,
           customPins: nextPins,
           notes: nextNotes,
+          hidden: nextHidden,
         };
       });
     },
@@ -721,6 +778,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     collected: materialized.collected,
     customPins: materialized.customPins,
     notes: materialized.notes,
+    hidden: materialized.hidden,
     activeProfileId: activeProfile.id,
     activeProfileName: activeProfile.name,
     activeProfile,
@@ -733,6 +791,9 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     incomingBeacon,
     dismissBeacon: () => setIncomingBeacon(null),
     toggleCollected,
+    hidePoint,
+    restorePoint,
+    restoreAllHidden,
     addOrUpdateCustomPin,
     deleteCustomPin,
     setNote,

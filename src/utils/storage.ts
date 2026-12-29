@@ -112,12 +112,14 @@ export interface BackupPayload {
   collected: string[];
   customPins: CustomPin[];
   notes: Record<string, string>;
+  hidden?: string[];
 }
 
 export function exportBackupJson(
   collected: Set<string>,
   customPins: CustomPin[],
   notes: Record<string, string>,
+  hidden?: Set<string>,
 ): string {
   const payload: BackupPayload = {
     version: 1,
@@ -125,6 +127,7 @@ export function exportBackupJson(
     collected: Array.from(collected),
     customPins,
     notes,
+    hidden: hidden ? Array.from(hidden) : [],
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -137,6 +140,7 @@ export function parseImportedBackup(jsonText: string): {
   collected: string[];
   customPins?: CustomPin[];
   notes?: Record<string, string>;
+  hidden?: string[];
 } {
   const data = JSON.parse(jsonText);
 
@@ -172,8 +176,9 @@ export function parseImportedBackup(jsonText: string): {
       data.notes && typeof data.notes === 'object' && !Array.isArray(data.notes)
         ? data.notes
         : undefined;
+    const hidden = Array.isArray(data.hidden) ? data.hidden.map(String) : undefined;
 
-    return { collected, customPins, notes };
+    return { collected, customPins, notes, hidden };
   }
 
   throw new Error('Неподдерживаемый формат JSON');

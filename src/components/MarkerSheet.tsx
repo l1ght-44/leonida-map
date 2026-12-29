@@ -32,6 +32,7 @@ interface MarkerSheetProps {
   onToggleCollected: (uid: string) => void;
   onSaveNote: (uid: string, text: string) => void;
   onDeleteCustomPin?: (rawId: string) => void;
+  onHidePoint?: (pt: MapPoint) => void;
   onZoomMax: (pt: MapPoint) => void;
   onOpenQuest?: (questId: string, stepIndex?: number) => void;
   onSendBeacon?: (pt: MapPoint) => Promise<number>;
@@ -50,6 +51,7 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
   onToggleCollected,
   onSaveNote,
   onDeleteCustomPin,
+  onHidePoint,
   onZoomMax,
   onOpenQuest,
   onSendBeacon,
@@ -345,16 +347,37 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
         />
       </div>
 
-      {/* Delete custom pin */}
-      {point.kind === 'custom' && onDeleteCustomPin && (
+      {/* Delete custom pin or hide duplicate marker */}
+      {point.kind === 'custom' && onDeleteCustomPin ? (
         <button
           type="button"
           className="btn-danger-outline"
-          onClick={() => onDeleteCustomPin(String(point.rawId))}
+          onClick={() => {
+            if (isGhostTapBlocked()) return;
+            onDeleteCustomPin(String(point.rawId));
+          }}
         >
           <Trash2 size={16} />
           <span>{lang === 'ru' ? 'Удалить мою метку' : 'Delete My Pin'}</span>
         </button>
+      ) : (
+        onHidePoint && (
+          <button
+            type="button"
+            className="btn-danger-outline subtle-hide-btn"
+            onClick={() => {
+              if (isGhostTapBlocked()) return;
+              onHidePoint(point);
+            }}
+          >
+            <Trash2 size={15} />
+            <span>
+              {lang === 'ru'
+                ? 'Удалить метку (скрыть дубль)'
+                : 'Delete Marker (Hide Duplicate)'}
+            </span>
+          </button>
+        )
       )}
     </div>
   );

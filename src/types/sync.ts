@@ -12,6 +12,7 @@ export interface SyncProfileData {
   collected: Record<string, ItemStamp<boolean>>;
   customPins: Record<string, ItemStamp<CustomPin | null>>; // null = deletion tombstone
   notes: Record<string, ItemStamp<string>>; // "" = deletion tombstone
+  hidden?: Record<string, ItemStamp<boolean>>; // true = user-deleted/hidden marker
 }
 
 export interface ProfileSummary {
@@ -19,6 +20,7 @@ export interface ProfileSummary {
   name: string;
   collectedCount: number;
   customPinsCount: number;
+  hiddenCount?: number;
   updatedAt: number;
 }
 

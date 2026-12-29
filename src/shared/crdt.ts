@@ -13,6 +13,7 @@ export function createEmptyProfile(
     collected: {},
     customPins: {},
     notes: {},
+    hidden: {},
   };
 }
 
@@ -52,6 +53,7 @@ export function mergeProfiles(
   const col = mergeStampMaps(base.collected || {}, incoming.collected || {});
   const pins = mergeStampMaps(base.customPins || {}, incoming.customPins || {});
   const nts = mergeStampMaps(base.notes || {}, incoming.notes || {});
+  const hid = mergeStampMaps(base.hidden || {}, incoming.hidden || {});
 
   let name = base.name;
   let metaChanged = false;
@@ -61,7 +63,7 @@ export function mergeProfiles(
   }
 
   const updatedAt = Math.max(base.updatedAt || 0, incoming.updatedAt || 0);
-  const changed = col.changed || pins.changed || nts.changed || metaChanged;
+  const changed = col.changed || pins.changed || nts.changed || hid.changed || metaChanged;
 
   return {
     profile: {
@@ -71,6 +73,7 @@ export function mergeProfiles(
       collected: col.merged,
       customPins: pins.merged,
       notes: nts.merged,
+      hidden: hid.merged,
     },
     changed,
   };
@@ -87,11 +90,17 @@ export function summarizeProfile(p: SyncProfileData): ProfileSummary {
     if (p.customPins[k]?.v) customPinsCount++;
   }
 
+  let hiddenCount = 0;
+  for (const k of Object.keys(p.hidden || {})) {
+    if (p.hidden?.[k]?.v) hiddenCount++;
+  }
+
   return {
     id: p.id,
     name: p.name,
     collectedCount,
     customPinsCount,
+    hiddenCount,
     updatedAt: p.updatedAt || 0,
   };
 }
@@ -100,6 +109,7 @@ export function materializeProfile(p: SyncProfileData): {
   collected: Set<string>;
   customPins: CustomPin[];
   notes: Record<string, string>;
+  hidden: Set<string>;
 } {
   const collected = new Set<string>();
   for (const k of Object.keys(p.collected || {})) {
@@ -121,5 +131,10 @@ export function materializeProfile(p: SyncProfileData): {
     }
   }
 
-  return { collected, customPins, notes };
+  const hidden = new Set<string>();
+  for (const k of Object.keys(p.hidden || {})) {
+    if (p.hidden?.[k]?.v) hidden.add(k);
+  }
+
+  return { collected, customPins, notes, hidden };
 }
