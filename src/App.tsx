@@ -39,6 +39,7 @@ import { MarkerSheet } from './components/MarkerSheet';
 import { ProgressModal } from './components/ProgressModal';
 import { QuestOverlayBar } from './components/QuestOverlayBar';
 import { QuestsView } from './components/QuestsView';
+import { RandomEventsModal } from './components/RandomEventsModal';
 import { RouteBar } from './components/RouteBar';
 import { SearchSheet } from './components/SearchSheet';
 import { VehiclesView } from './components/VehiclesView';
@@ -63,6 +64,11 @@ import {
   PRESETS,
 } from './utils/presets';
 import { loadSettings, saveSettings } from './utils/storage';
+import {
+  buildRandomEventGroups,
+  normalizeEventTitleKey,
+  RANDOM_EVENT_CAT_ID,
+} from './utils/randomEvents';
 import { useLeonidaSync } from './utils/syncClient';
 import { buildOptimalRoute } from './utils/tsp';
 import { usePwaInstall } from './utils/usePwaInstall';
@@ -172,6 +178,7 @@ export const App: React.FC = () => {
   const [filterOpen, setFilterOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [progressOpen, setProgressOpen] = useState(false);
+  const [randomEventsOpen, setRandomEventsOpen] = useState(false);
   const [progressInitialTab, setProgressInitialTab] = useState<'sync' | 'progress'>('sync');
   const [progressFocusHidden, setProgressFocusHidden] = useState(false);
   const [undoHideToast, setUndoHideToast] = useState<{ uid: string; title: string } | null>(null);
@@ -326,6 +333,32 @@ export const App: React.FC = () => {
     }
     return count;
   }, [dataset, sync.hidden]);
+
+  // Grouped Random Events (identical names -> unified lists for batch or selective marking)
+  const randomEventGroups = useMemo(
+    () => buildRandomEventGroups(allPoints, lang),
+    [allPoints, lang],
+  );
+
+  const randomEventGroupByKey = useMemo(() => {
+    const map = new Map<string, MapPoint[]>();
+    for (const g of randomEventGroups) map.set(g.key, g.points);
+    return map;
+  }, [randomEventGroups]);
+
+  const multiEventGroupsCount = useMemo(
+    () => randomEventGroups.filter((g) => g.points.length >= 2).length,
+    [randomEventGroups],
+  );
+
+  const selectedSameEventPoints = useMemo(() => {
+    if (!selectedPoint || selectedPoint.kind !== 'marker' || selectedPoint.catId !== RANDOM_EVENT_CAT_ID) {
+      return undefined;
+    }
+    const title = (lang === 'ru' ? selectedPoint.titleRu : selectedPoint.titleEn).trim();
+    const list = randomEventGroupByKey.get(normalizeEventTitleKey(title));
+    return list && list.length > 1 ? list : undefined;
+  }, [selectedPoint, lang, randomEventGroupByKey]);
 
   // Filtered points for rendering on Canvas
   const visiblePoints = useMemo(() => {
@@ -1299,11 +1332,13 @@ export const App: React.FC = () => {
         collected={sync.collected}
         customCount={sync.customPins.length}
         hiddenCount={activeHiddenCount}
+        multiEventGroupsCount={multiEventGroupsCount}
         visibleCount={visiblePoints.length}
         onApplyPreset={handleApplyPreset}
         onToggleCategory={handleToggleCategory}
         onToggleGroup={handleToggleGroup}
         onUpdateFilter={handleUpdateFilter}
+        onOpenRandomEvents={() => setRandomEventsOpen(true)}
         onOpenHiddenManager={() => {
           setProgressInitialTab('progress');
           setProgressFocusHidden(true);
@@ -1337,12 +1372,17 @@ export const App: React.FC = () => {
         <MarkerSheet
           point={selectedPoint}
           nearbyPoints={nearbyPoints}
+          sameEventPoints={selectedSameEventPoints}
+          collectedSet={sync.collected}
           lang={lang}
           isMobile={isMobile}
           isCollected={selectedPoint ? sync.collected.has(selectedPoint.uid) : false}
           note={selectedPoint ? sync.notes[selectedPoint.uid] ?? '' : ''}
           onSelectNearby={(pt) => setSelectedPoint(pt)}
+          onJumpToPoint={(pt) => handleJumpToPoint(pt, 6)}
           onToggleCollected={sync.toggleCollected}
+          onSetCollectedMany={sync.setCollectedMany}
+          onOpenRandomEvents={() => setRandomEventsOpen(true)}
           onSaveNote={sync.setNote}
           onDeleteCustomPin={handleDeleteCustomPin}
           onHidePoint={handleHidePoint}
@@ -1426,6 +1466,18 @@ export const App: React.FC = () => {
           setProgressOpen(false);
           setProgressFocusHidden(false);
         }}
+      />
+
+      {/* Grouped Random Events Modal */}
+      <RandomEventsModal
+        open={randomEventsOpen}
+        lang={lang}
+        groups={randomEventGroups}
+        collected={sync.collected}
+        onToggleCollected={sync.toggleCollected}
+        onSetCollectedMany={sync.setCollectedMany}
+        onSelectPoint={(pt) => handleJumpToPoint(pt, 6)}
+        onClose={() => setRandomEventsOpen(false)}
       />
 
       {/* Create Custom Pin Dialog */}

@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ListChecks,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { FilterState, Lang, NormalizedDataset } from '../types/map';
 import { PRESETS, formatPresetLabel } from '../utils/presets';
 import { AtlasIcon } from './AtlasIcon';
@@ -13,11 +21,13 @@ interface FilterSheetProps {
   collected: Set<string>;
   customCount: number;
   hiddenCount?: number;
+  multiEventGroupsCount?: number;
   visibleCount: number;
   onApplyPreset: (presetId: string) => void;
   onToggleCategory: (catId: number) => void;
   onToggleGroup: (groupId: number) => void;
   onUpdateFilter: (patch: Partial<FilterState>) => void;
+  onOpenRandomEvents?: () => void;
   onOpenHiddenManager?: () => void;
   onClose: () => void;
 }
@@ -31,11 +41,13 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
   collected,
   customCount,
   hiddenCount = 0,
+  multiEventGroupsCount = 0,
   visibleCount,
   onApplyPreset,
   onToggleCategory,
   onToggleGroup,
   onUpdateFilter,
+  onOpenRandomEvents,
   onOpenHiddenManager,
   onClose,
 }) => {
@@ -214,6 +226,24 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
               />
               <span className="ios-switch" />
             </label>
+
+            {multiEventGroupsCount > 0 && onOpenRandomEvents && (
+              <button
+                type="button"
+                className="filter-re-banner"
+                onClick={() => {
+                  onClose();
+                  onOpenRandomEvents();
+                }}
+              >
+                <ListChecks size={15} />
+                <span>
+                  {lang === 'ru'
+                    ? `Списки случайных событий (${multiEventGroupsCount} групп)`
+                    : `Grouped Random Events (${multiEventGroupsCount} groups)`}
+                </span>
+              </button>
+            )}
 
             {hiddenCount > 0 && onOpenHiddenManager && (
               <button

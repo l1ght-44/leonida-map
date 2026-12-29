@@ -974,8 +974,8 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                 {hiddenEntries.length === 0 ? (
                   <p className="custom-pin-tip">
                     {lang === 'ru'
-                      ? 'Вы можете точечно удалить любой дубль из дополнительных меток («Доп.») в его карточке — здесь его можно восстановить выборочно или вернуть все сразу. Оригинальные точки 6i6 защищены от удаления.'
-                      : 'You can delete any duplicate supplementary ("Extra") marker from its card — restore them individually or all at once here. Original 6i6 points are protected.'}
+                      ? 'Вы можете точечно удалить любой дубль из дополнительных меток («Доп.») в его карточке — здесь его можно восстановить выборочно или вернуть все сразу. Оригинальные точки («Ориг.») защищены от удаления.'
+                      : 'You can delete any duplicate supplementary ("Extra") marker from its card — restore them individually or all at once here. Original ("Orig.") points are protected.'}
                   </p>
                 ) : (
                   <>

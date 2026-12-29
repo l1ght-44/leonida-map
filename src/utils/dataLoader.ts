@@ -42,6 +42,38 @@ function stripMarkdown(text: string): string {
   return text.replace(/\*\*/g, '').trim();
 }
 
+const GENERIC_CATEGORY_PREFIX_RE =
+  /^(?:Случайные события|Случайное событие|Пасхалки|Пасхалка Вайс-Сити|Пасхалка|Сейфы|Сейф|Жёлтый ящик с добычей|Жёлтый ящик|Контейнер SCOOP|Контейнер Scoop|Ящик Scoop|Спрятанный пакет|Скрытая посылка|Вертолётная площадка|Фрагмент метеорита|Метеорит|Парковка|Дорогие часы|Часы|Парашют|Random Event|Random Events|Easter Egg|Easter Eggs|Yellow Loot Box|Yellow Box|SCOOP Container|Safe|Safes|Hidden Package|Helipad|Meteorite|Watch|Parachute)\s*(?::|—|–|-)\s*/i;
+
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stripCategoryPrefix(rawTitle: string, catName?: string): string {
+  const title = rawTitle.trim();
+  if (!title) return title;
+
+  // 1. Exact category name followed by separator (: / - / — / –)
+  if (catName) {
+    const cleanCat = catName.trim();
+    if (cleanCat.length >= 2) {
+      const catRe = new RegExp(`^${escapeRegex(cleanCat)}\\s*(?::|—|–|-)\\s*`, 'i');
+      const strippedByCat = title.replace(catRe, '').trim();
+      if (strippedByCat.length >= 2 && strippedByCat !== title) {
+        return strippedByCat.charAt(0).toUpperCase() + strippedByCat.slice(1);
+      }
+    }
+  }
+
+  // 2. Common singular/plural/alias category prefixes
+  const strippedGeneric = title.replace(GENERIC_CATEGORY_PREFIX_RE, '').trim();
+  if (strippedGeneric.length >= 2 && strippedGeneric !== title) {
+    return strippedGeneric.charAt(0).toUpperCase() + strippedGeneric.slice(1);
+  }
+
+  return title;
+}
+
 export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
   const [mapRes, vehRes, extraData] = await Promise.all([
     fetch(ASSETS.mapDataJson),
@@ -182,6 +214,9 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       catId === 29144 || Boolean(linkedVeh?.missable) || MISSABLE_REGEX.test(combinedText);
     const isNight = NIGHT_REGEX.test(combinedText);
 
+    const cleanTitleRu = stripCategoryPrefix(titleRu || titleEn, cat?.ru);
+    const cleanTitleEn = stripCategoryPrefix(titleEn || titleRu, cat?.en);
+
     const uid = `m_${id}`;
     const pt: MapPoint = {
       uid,
@@ -194,8 +229,8 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       wx,
       wy,
       wz,
-      titleRu: titleRu || titleEn,
-      titleEn: titleEn || titleRu,
+      titleRu: cleanTitleRu,
+      titleEn: cleanTitleEn,
       descRu: cleanDescRu,
       descEn: cleanDescEn,
       catRu: cat?.ru ?? 'Метка',
@@ -208,7 +243,7 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       isCore: !extraMarkerIds.has(id),
       isNight,
       isMissable,
-      searchText: `${titleRu} ${titleEn} ${cat?.ru ?? ''} ${cat?.en ?? ''} ${linkedVeh?.proto ?? ''} ${linkedVeh?.code ?? ''} ${cleanDescRu.slice(0, 160)}`.toLowerCase(),
+      searchText: `${cleanTitleRu} ${cleanTitleEn} ${cat?.ru ?? ''} ${cat?.en ?? ''} ${linkedVeh?.proto ?? ''} ${linkedVeh?.code ?? ''} ${cleanDescRu.slice(0, 160)}`.toLowerCase(),
     };
 
     points.push(pt);

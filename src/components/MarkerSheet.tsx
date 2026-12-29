@@ -7,6 +7,7 @@ import {
   Copy,
   Crosshair,
   KeyRound,
+  ListChecks,
   Maximize2,
   Monitor,
   Moon,
@@ -25,12 +26,17 @@ export type SheetSnap = 'peek' | 'half' | 'full';
 interface MarkerSheetProps {
   point: MapPoint | null;
   nearbyPoints: MapPoint[];
+  sameEventPoints?: MapPoint[];
+  collectedSet?: Set<string>;
   lang: Lang;
   isMobile: boolean;
   isCollected: boolean;
   note: string;
   onSelectNearby: (pt: MapPoint) => void;
+  onJumpToPoint?: (pt: MapPoint) => void;
   onToggleCollected: (uid: string) => void;
+  onSetCollectedMany?: (uids: string[], value: boolean) => void;
+  onOpenRandomEvents?: () => void;
   onSaveNote: (uid: string, text: string) => void;
   onDeleteCustomPin?: (rawId: string) => void;
   onHidePoint?: (pt: MapPoint) => void;
@@ -44,12 +50,17 @@ interface MarkerSheetProps {
 export const MarkerSheet: React.FC<MarkerSheetProps> = ({
   point,
   nearbyPoints,
+  sameEventPoints,
+  collectedSet,
   lang,
   isMobile,
   isCollected,
   note,
   onSelectNearby,
+  onJumpToPoint,
   onToggleCollected,
+  onSetCollectedMany,
+  onOpenRandomEvents,
   onSaveNote,
   onDeleteCustomPin,
   onHidePoint,
@@ -238,13 +249,13 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
         </div>
       )}
 
-      {/* Special tags (Core 6i6 / Missable / Night / Prototype / Class) */}
+      {/* Special tags (Core Original / Missable / Night / Prototype / Class) */}
       {(point.isCore || point.isMissable || point.isNight || veh?.proto || veh?.trackerRu) && (
         <div className="inspector-tags-row">
           {point.isCore && (
             <span className="meta-chip chip-core">
               <ShieldCheck size={13} />
-              {lang === 'ru' ? 'Ключевая точка (6i6)' : 'Core Point (6i6)'}
+              {lang === 'ru' ? 'Оригинальная точка' : 'Original Point'}
             </span>
           )}
           {point.isMissable && (
@@ -336,6 +347,116 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
         </button>
       </div>
 
+      {/* Grouped Random Event Spawn Points (same event, multiple spawn locations) */}
+      {sameEventPoints && sameEventPoints.length > 1 && onSetCollectedMany && (
+        <div className="re-inline-card">
+          {(() => {
+            const doneCount = sameEventPoints.reduce(
+              (acc, p) => acc + (collectedSet?.has(p.uid) ? 1 : 0),
+              0,
+            );
+            const allDone = doneCount === sameEventPoints.length;
+            return (
+              <>
+                <div className="re-inline-header">
+                  <div className="re-inline-title">
+                    <ListChecks size={15} color="#ef4444" />
+                    <span>
+                      {lang === 'ru'
+                        ? `Точки события (${doneCount}/${sameEventPoints.length})`
+                        : `Event Spawns (${doneCount}/${sameEventPoints.length})`}
+                    </span>
+                  </div>
+                  {onOpenRandomEvents && (
+                    <button
+                      type="button"
+                      className="re-inline-all-link"
+                      onClick={onOpenRandomEvents}
+                    >
+                      {lang === 'ru' ? 'Все списки' : 'All Lists'}
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  className={`re-inline-batch-btn ${allDone ? 'all-done' : ''}`}
+                  onClick={() => {
+                    if (isGhostTapBlocked()) return;
+                    onSetCollectedMany(
+                      sameEventPoints.map((p) => p.uid),
+                      !allDone,
+                    );
+                  }}
+                >
+                  <Check size={15} />
+                  <span>
+                    {allDone
+                      ? lang === 'ru'
+                        ? `Снять отметку со всех (${sameEventPoints.length})`
+                        : `Unmark All (${sameEventPoints.length})`
+                      : lang === 'ru'
+                        ? `Отметить все точки события (${sameEventPoints.length})`
+                        : `Mark All Spawns (${sameEventPoints.length})`}
+                  </span>
+                </button>
+
+                <div className="re-inline-list">
+                  {sameEventPoints.map((sp, idx) => {
+                    const spDone = Boolean(collectedSet?.has(sp.uid));
+                    const isCurrent = sp.uid === point.uid;
+                    return (
+                      <div
+                        key={sp.uid}
+                        className={`re-point-row compact ${isCurrent ? 'current' : ''} ${
+                          spDone ? 'done' : ''
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          className={`re-check-box sm ${spDone ? 'checked' : ''}`}
+                          onClick={() => {
+                            if (isGhostTapBlocked()) return;
+                            onToggleCollected(sp.uid);
+                          }}
+                          aria-label={spDone ? 'Unmark point' : 'Mark point'}
+                        >
+                          {spDone && <Check size={12} strokeWidth={3} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="re-point-jump"
+                          onClick={() => {
+                            if (onJumpToPoint) onJumpToPoint(sp);
+                            else onSelectNearby(sp);
+                          }}
+                        >
+                          <span className="re-point-idx">#{idx + 1}</span>
+                          <span className="re-point-coords">
+                            {Math.round(sp.wx)}, {Math.round(sp.wy)}
+                          </span>
+                          {sp.isCore ? (
+                            <span className="source-badge source-core compact">
+                              <ShieldCheck size={10} />
+                              <span>{lang === 'ru' ? 'Ориг.' : 'Orig.'}</span>
+                            </span>
+                          ) : (
+                            <span className="source-badge source-extra compact">
+                              {lang === 'ru' ? 'Доп.' : 'Extra'}
+                            </span>
+                          )}
+                          <Crosshair size={13} className="re-jump-icon" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
       {/* Personal Note */}
       <div className="inspector-note-box">
         <label className="note-label">
@@ -414,7 +535,9 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
                     <AtlasIcon rect={np.rect} color={np.color} size={18} badgeText={np.badgeLabel} />
                     <span>{(lang === 'ru' ? np.titleRu : np.titleEn).slice(0, 18)}</span>
                     {np.isCore ? (
-                      <span className="nearby-src-pill core">6i6</span>
+                      <span className="nearby-src-pill core">
+                        {lang === 'ru' ? 'Ориг' : 'Orig'}
+                      </span>
                     ) : np.kind === 'marker' ? (
                       <span className="nearby-src-pill extra">
                         {lang === 'ru' ? 'Доп' : 'Ext'}
@@ -442,12 +565,12 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
                   className="source-badge source-core"
                   title={
                     lang === 'ru'
-                      ? 'Оригинальная ключевая точка 6i6 (нельзя удалить)'
-                      : 'Original 6i6 core point (protected)'
+                      ? 'Оригинальная ключевая точка (нельзя удалить)'
+                      : 'Original core point (protected)'
                   }
                 >
                   <ShieldCheck size={12} />
-                  <span>6i6</span>
+                  <span>{lang === 'ru' ? 'Ориг.' : 'Orig.'}</span>
                 </span>
               ) : point.kind === 'marker' ? (
                 <span
@@ -583,7 +706,9 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
                   <AtlasIcon rect={np.rect} color={np.color} size={18} badgeText={np.badgeLabel} />
                   <span>{(lang === 'ru' ? np.titleRu : np.titleEn).slice(0, 16)}</span>
                   {np.isCore ? (
-                    <span className="nearby-src-pill core">6i6</span>
+                    <span className="nearby-src-pill core">
+                      {lang === 'ru' ? 'Ориг' : 'Orig'}
+                    </span>
                   ) : np.kind === 'marker' ? (
                     <span className="nearby-src-pill extra">
                       {lang === 'ru' ? 'Доп' : 'Ext'}
@@ -621,7 +746,7 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
                 {point.isCore ? (
                   <span className="source-badge source-core">
                     <ShieldCheck size={11} />
-                    <span>6i6</span>
+                    <span>{lang === 'ru' ? 'Ориг.' : 'Orig.'}</span>
                   </span>
                 ) : point.kind === 'marker' ? (
                   <span className="source-badge source-extra">

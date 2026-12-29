@@ -224,7 +224,7 @@ export const SearchSheet: React.FC<SearchSheetProps> = ({
                 {pt.isCore ? (
                   <span className="source-badge source-core compact">
                     <ShieldCheck size={11} />
-                    <span>6i6</span>
+                    <span>{lang === 'ru' ? 'Ориг.' : 'Orig.'}</span>
                   </span>
                 ) : pt.kind === 'marker' ? (
                   <span className="source-badge source-extra compact">

@@ -136,6 +136,7 @@ export interface LeonidaSyncApi {
   incomingBeacon: BeaconPayload | null;
   dismissBeacon: () => void;
   toggleCollected: (uid: string) => void;
+  setCollectedMany: (uids: string[], value: boolean) => void;
   hidePoint: (uid: string) => void;
   restorePoint: (uid: string) => void;
   restoreAllHidden: () => void;
@@ -876,6 +877,24 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     [mutateActive],
   );
 
+  const setCollectedMany = useCallback(
+    (uids: string[], value: boolean) => {
+      if (uids.length === 0) return;
+      mutateActive((p, t) => {
+        const nextCol = { ...p.collected };
+        for (const uid of uids) {
+          nextCol[uid] = { v: value, t };
+        }
+        return {
+          ...p,
+          updatedAt: t,
+          collected: nextCol,
+        };
+      });
+    },
+    [mutateActive],
+  );
+
   const addOrUpdateCustomPin = useCallback(
     (pin: CustomPin) => {
       mutateActive((p, t) => ({
@@ -1229,6 +1248,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     incomingBeacon,
     dismissBeacon: () => setIncomingBeacon(null),
     toggleCollected,
+    setCollectedMany,
     hidePoint,
     restorePoint,
     restoreAllHidden,
