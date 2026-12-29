@@ -360,11 +360,15 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
               <>
                 <div className="re-inline-header">
                   <div className="re-inline-title">
-                    <ListChecks size={15} color="#ef4444" />
+                    <ListChecks size={15} color={point.catId === 10362 ? '#c084fc' : '#ef4444'} />
                     <span>
-                      {lang === 'ru'
-                        ? `Точки события (${doneCount}/${sameEventPoints.length})`
-                        : `Event Spawns (${doneCount}/${sameEventPoints.length})`}
+                      {point.catId === 10362
+                        ? lang === 'ru'
+                          ? `Точки пасхалки (${doneCount}/${sameEventPoints.length})`
+                          : `Easter Egg Points (${doneCount}/${sameEventPoints.length})`
+                        : lang === 'ru'
+                          ? `Точки события (${doneCount}/${sameEventPoints.length})`
+                          : `Event Spawns (${doneCount}/${sameEventPoints.length})`}
                     </span>
                   </div>
                   {onOpenRandomEvents && (
@@ -395,9 +399,13 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
                       ? lang === 'ru'
                         ? `Снять отметку со всех (${sameEventPoints.length})`
                         : `Unmark All (${sameEventPoints.length})`
-                      : lang === 'ru'
-                        ? `Отметить все точки события (${sameEventPoints.length})`
-                        : `Mark All Spawns (${sameEventPoints.length})`}
+                      : point.catId === 10362
+                        ? lang === 'ru'
+                          ? `Отметить все точки пасхалки (${sameEventPoints.length})`
+                          : `Mark All Points (${sameEventPoints.length})`
+                        : lang === 'ru'
+                          ? `Отметить все точки события (${sameEventPoints.length})`
+                          : `Mark All Spawns (${sameEventPoints.length})`}
                   </span>
                 </button>
 

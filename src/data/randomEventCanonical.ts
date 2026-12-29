@@ -591,3 +591,109 @@ export function canonicalizeRandomEventRu(
 
   return { titleRu: canonical, descRu: nextDesc };
 }
+
+// Canonical Russian titles for multi-spawn Easter Eggs (catId === 10362).
+// Numbered story steps (e.g. Vice City Substations 1..12, Dexter 1..3, Pet Sematary 1..3,
+// Ghost Ship 1..3, Fireworks 1..2, Alien 1..2) are kept SEPARATE.
+const CANONICAL_EASTER_EGG_GROUPS: [string, string[]][] = [
+  [
+    'QR-код #NoFlushers (Запрет на смыв)',
+    [
+      'Капитан Америка',
+      'QR-код',
+      'QR-код (The Thirsty Wolf)',
+      "QR-код (Stop! Don't Flush)",
+      'QR-код: Truth Seeker',
+      'QR-код #NoFlushers',
+      "QR-код: Stop! Don't Flush",
+      'Плакат #NoFlushers (церковь)',
+      'Листовка с QR-кодом #NoFlushers',
+      'Листовка #NoFlushers (туалет)',
+      '#НеСмывальщики',
+      'QR-код #NoFlushers (мужской туалет)',
+      'QR-код #NoFlushers (туалет бара)',
+      'QR-код #NoFlushers (душ)',
+      'QR-код #NoFlushers (женский туалет)',
+      'QR-код #NoFlushers (спортзал Zenith)',
+      'QR-код NoFlushers',
+    ],
+  ],
+  [
+    'Демо на пианино / синтезаторе (темы прошлых GTA)',
+    [
+      'Пианино с темами прошлых GTA',
+      'Демо на синтезаторе',
+      'Демо на синтезаторе (музыкальная студия)',
+      'Демо на пианино (тема GTA IV)',
+    ],
+  ],
+  [
+    'Хэллоуинский дом',
+    [
+      'Хэллоуинский дом',
+      'Дом в стиле Хэллоуина с машиной охотников за привидениями',
+    ],
+  ],
+  [
+    'Садовый гном «Томми Версетти»',
+    ['Садовый гном «Томми Версетти»', 'Гномы и фигурки (билборд)'],
+  ],
+  [
+    'Искусственная нога (протез)',
+    ['Искусственная нога', 'Протез ноги (радиовышка)'],
+  ],
+  [
+    'Аллигатор-мутант (свалка токсичных отходов)',
+    ['Аллигатор-мутант', 'Свалка токсичных отходов'],
+  ],
+  [
+    'Мертвец и телефон под мостом',
+    ['Мертвец под мостом', 'Телефон под мостом'],
+  ],
+  [
+    'Кракен (подводная скульптура)',
+    ['Кракен', 'Человек под водой (скульптура Кракена)'],
+  ],
+  [
+    'Маяк и корабль-призрак 3',
+    ['Маяк и корабль-призрак 3', 'Корабль-призрак'],
+  ],
+  [
+    'Бункеры президента Руссо (старт у мемориала)',
+    ['Хижина убийцы президента Руссо', 'Бункеры президента Руссо 1: мемориал'],
+  ],
+  [
+    'Кот-призрак (точки появления)',
+    ['Кот-призрак 1: места появления'],
+  ],
+];
+
+const EGG_ALIAS_TO_CANONICAL = new Map<string, string>();
+for (const [canonical, aliases] of CANONICAL_EASTER_EGG_GROUPS) {
+  EGG_ALIAS_TO_CANONICAL.set(canonical.toLowerCase(), canonical);
+  for (const alias of aliases) {
+    EGG_ALIAS_TO_CANONICAL.set(alias.toLowerCase(), canonical);
+  }
+}
+
+export function canonicalizeEasterEggRu(
+  titleRu: string,
+  descRu: string,
+): { titleRu: string; descRu: string } {
+  const trimmed = titleRu.trim();
+  const tagMatch = REWARD_TAG_RE.exec(trimmed);
+  const rewardTag = tagMatch ? tagMatch[1] : '';
+  const baseTitle = tagMatch ? trimmed.slice(tagMatch[0].length).trim() : trimmed;
+
+  const canonical = EGG_ALIAS_TO_CANONICAL.get(baseTitle.toLowerCase());
+  if (!canonical) {
+    return { titleRu: trimmed, descRu };
+  }
+
+  let nextDesc = descRu;
+  if (rewardTag && !descRu.includes(rewardTag)) {
+    nextDesc = nextDesc ? `${rewardTag} ${nextDesc}` : rewardTag;
+  }
+
+  return { titleRu: canonical, descRu: nextDesc };
+}

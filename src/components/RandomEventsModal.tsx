@@ -17,6 +17,7 @@ type GroupFilter = 'multi' | 'all' | 'pending';
 
 interface RandomEventsModalProps {
   open: boolean;
+  kind?: 'events' | 'eggs';
   lang: Lang;
   groups: RandomEventGroup[];
   collected: Set<string>;
@@ -28,6 +29,7 @@ interface RandomEventsModalProps {
 
 export const RandomEventsModal: React.FC<RandomEventsModalProps> = ({
   open,
+  kind = 'events',
   lang,
   groups,
   collected,
@@ -79,9 +81,15 @@ export const RandomEventsModal: React.FC<RandomEventsModalProps> = ({
       >
         <div className="modal-header">
           <div className="modal-title-row">
-            <ListChecks size={19} color="#ef4444" />
+            <ListChecks size={19} color={kind === 'eggs' ? '#c084fc' : '#ef4444'} />
             <span>
-              {lang === 'ru' ? 'Случайные события по спискам' : 'Grouped Random Events'}
+              {kind === 'eggs'
+                ? lang === 'ru'
+                  ? 'Пасхалки по спискам'
+                  : 'Grouped Easter Eggs'
+                : lang === 'ru'
+                  ? 'Случайные события по спискам'
+                  : 'Grouped Random Events'}
             </span>
           </div>
           <button type="button" className="btn-close-circle" onClick={onClose} aria-label="Close">
@@ -97,7 +105,13 @@ export const RandomEventsModal: React.FC<RandomEventsModalProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={
-                lang === 'ru' ? 'Поиск события по названию...' : 'Search random event...'
+                kind === 'eggs'
+                  ? lang === 'ru'
+                    ? 'Поиск пасхалки по названию...'
+                    : 'Search Easter egg...'
+                  : lang === 'ru'
+                    ? 'Поиск события по названию...'
+                    : 'Search random event...'
               }
             />
             {query && (

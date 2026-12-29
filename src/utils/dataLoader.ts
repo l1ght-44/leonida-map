@@ -1,5 +1,8 @@
 import { ASSETS, resolveAssetPath } from '../config/assets';
-import { canonicalizeRandomEventRu } from '../data/randomEventCanonical';
+import {
+  canonicalizeEasterEggRu,
+  canonicalizeRandomEventRu,
+} from '../data/randomEventCanonical';
 import {
   CatalogVehicleEntry,
   CategoryMeta,
@@ -50,6 +53,24 @@ function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function capitalizeTitle(rawTitle: string): string {
+  const t = rawTitle.trim();
+  if (!t) return t;
+  // Handle optional leading bracket tag like "[+Макс. Фокус] описание"
+  const bracketMatch = /^(\[[^\]]+\]\s*)(.+)$/.exec(t);
+  if (bracketMatch) {
+    const rest = bracketMatch[2].replace(
+      /^([^a-zA-Zа-яёА-ЯЁ0-9]*)([a-zа-яё])/,
+      (_, pre, ch) => pre + ch.toUpperCase(),
+    );
+    return `${bracketMatch[1]}${rest}`;
+  }
+  return t.replace(
+    /^([^a-zA-Zа-яёА-ЯЁ0-9]*)([a-zа-яё])/,
+    (_, pre, ch) => pre + ch.toUpperCase(),
+  );
+}
+
 function stripCategoryPrefix(rawTitle: string, catName?: string): string {
   const title = rawTitle.trim();
   if (!title) return title;
@@ -61,7 +82,7 @@ function stripCategoryPrefix(rawTitle: string, catName?: string): string {
       const catRe = new RegExp(`^${escapeRegex(cleanCat)}\\s*(?::|—|–|-)\\s*`, 'i');
       const strippedByCat = title.replace(catRe, '').trim();
       if (strippedByCat.length >= 2 && strippedByCat !== title) {
-        return strippedByCat.charAt(0).toUpperCase() + strippedByCat.slice(1);
+        return capitalizeTitle(strippedByCat);
       }
     }
   }
@@ -69,10 +90,10 @@ function stripCategoryPrefix(rawTitle: string, catName?: string): string {
   // 2. Common singular/plural/alias category prefixes
   const strippedGeneric = title.replace(GENERIC_CATEGORY_PREFIX_RE, '').trim();
   if (strippedGeneric.length >= 2 && strippedGeneric !== title) {
-    return strippedGeneric.charAt(0).toUpperCase() + strippedGeneric.slice(1);
+    return capitalizeTitle(strippedGeneric);
   }
 
-  return title;
+  return capitalizeTitle(title);
 }
 
 export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
@@ -221,7 +242,11 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
 
     if (catId === 10279) {
       const canon = canonicalizeRandomEventRu(cleanTitleRu, finalDescRu);
-      cleanTitleRu = canon.titleRu;
+      cleanTitleRu = capitalizeTitle(canon.titleRu);
+      finalDescRu = canon.descRu;
+    } else if (catId === 10362) {
+      const canon = canonicalizeEasterEggRu(cleanTitleRu, finalDescRu);
+      cleanTitleRu = capitalizeTitle(canon.titleRu);
       finalDescRu = canon.descRu;
     }
 
@@ -258,17 +283,17 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
     pointByUid.set(uid, pt);
   }
 
-  // Unify titleEn, descRu & descEn across multi-spawn dynamic Random Events (catId === 10279)
-  // so every spawn point of the same dynamic event shows one consistent title and best description.
-  const reByTitleKey = new Map<string, MapPoint[]>();
+  // Unify titleEn, descRu & descEn across multi-spawn dynamic Random Events (10279)
+  // and multi-spawn Easter Eggs (10362) so every point in the same group shares one title and best description.
+  const groupByCatAndTitle = new Map<string, MapPoint[]>();
   for (const pt of points) {
-    if (pt.kind !== 'marker' || pt.catId !== 10279) continue;
-    const key = pt.titleRu.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (pt.kind !== 'marker' || (pt.catId !== 10279 && pt.catId !== 10362)) continue;
+    const key = `${pt.catId}|${pt.titleRu.trim().replace(/\s+/g, ' ').toLowerCase()}`;
     if (!key) continue;
-    let list = reByTitleKey.get(key);
+    let list = groupByCatAndTitle.get(key);
     if (!list) {
       list = [];
-      reByTitleKey.set(key, list);
+      groupByCatAndTitle.set(key, list);
     }
     list.push(pt);
   }
@@ -276,7 +301,9 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
   const isStubDesc = (d: string) =>
     !d || d.length < 18 || /^Район:/i.test(d) || /^Случайная встреча:.*\(точка \d+\)\.?$/i.test(d);
 
-  for (const groupPts of reByTitleKey.values()) {
+  const isGenericEn = (t: string) => /^(?:Random Events|Easter Eggs) #/i.test(t);
+
+  for (const groupPts of groupByCatAndTitle.values()) {
     if (groupPts.length < 2) continue;
 
     // Pick best Russian & English descriptions (prefer original isCore markers with full walkthroughs)
@@ -305,20 +332,21 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
     const canonicalDescRu = pickBest((p) => p.descRu);
     const canonicalDescEn = pickBest((p) => p.descEn);
 
-    // Pick canonical EN title (prefer non-"Random Events #..." core title)
+    // Pick canonical EN title (prefer non-"Random Events #..." / "Easter Eggs #..." core title)
     let canonicalTitleEn = groupPts[0].titleEn;
     for (const p of groupPts) {
-      if (p.isCore && p.titleEn && !/^Random Events #/i.test(p.titleEn)) {
+      if (p.isCore && p.titleEn && !isGenericEn(p.titleEn)) {
         canonicalTitleEn = p.titleEn;
         break;
       }
     }
-    if (/^Random Events #/i.test(canonicalTitleEn)) {
-      const cleanEn = groupPts.find((p) => p.titleEn && !/^Random Events #/i.test(p.titleEn));
+    if (isGenericEn(canonicalTitleEn)) {
+      const cleanEn = groupPts.find((p) => p.titleEn && !isGenericEn(p.titleEn));
       if (cleanEn) canonicalTitleEn = cleanEn.titleEn;
     }
 
-    const canonicalTitleRu = groupPts[0].titleRu;
+    const canonicalTitleRu = capitalizeTitle(groupPts[0].titleRu);
+    canonicalTitleEn = capitalizeTitle(canonicalTitleEn);
     for (const p of groupPts) {
       p.titleRu = canonicalTitleRu;
       p.titleEn = canonicalTitleEn;
@@ -359,8 +387,8 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       lng: v.lng,
       wx,
       wy,
-      titleRu: v.nameRu || v.name,
-      titleEn: v.name || v.nameRu,
+      titleRu: capitalizeTitle(v.nameRu || v.name),
+      titleEn: capitalizeTitle(v.name || v.nameRu),
       descRu,
       descEn,
       whereRu: v.whereRu,
@@ -401,8 +429,8 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       lng: c.lng,
       wx,
       wy,
-      titleRu: c.titleRu || c.titleEn,
-      titleEn: c.titleEn || c.titleRu,
+      titleRu: capitalizeTitle(c.titleRu || c.titleEn),
+      titleEn: capitalizeTitle(c.titleEn || c.titleRu),
       descRu: linkedVeh?.descRu ? stripMarkdown(linkedVeh.descRu) : c.whereRu,
       descEn: linkedVeh?.descEn ? stripMarkdown(linkedVeh.descEn) : c.whereEn,
       whereRu: c.whereRu,
@@ -533,8 +561,8 @@ export function customPinToMapPoint(pin: CustomPin): MapPoint {
     lng: pin.lng,
     wx,
     wy,
-    titleRu: pin.title,
-    titleEn: pin.title,
+    titleRu: capitalizeTitle(pin.title),
+    titleEn: capitalizeTitle(pin.title),
     descRu: pin.note || 'Личная заметка на карте',
     descEn: pin.note || 'Personal map pin',
     catRu: 'Моя метка',

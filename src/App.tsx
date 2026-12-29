@@ -65,7 +65,9 @@ import {
 } from './utils/presets';
 import { loadSettings, saveSettings } from './utils/storage';
 import {
+  buildEasterEggGroups,
   buildRandomEventGroups,
+  EASTER_EGG_CAT_ID,
   normalizeEventTitleKey,
   RANDOM_EVENT_CAT_ID,
 } from './utils/randomEvents';
@@ -178,7 +180,7 @@ export const App: React.FC = () => {
   const [filterOpen, setFilterOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [progressOpen, setProgressOpen] = useState(false);
-  const [randomEventsOpen, setRandomEventsOpen] = useState(false);
+  const [groupedModalKind, setGroupedModalKind] = useState<'events' | 'eggs' | null>(null);
   const [progressInitialTab, setProgressInitialTab] = useState<'sync' | 'progress'>('sync');
   const [progressFocusHidden, setProgressFocusHidden] = useState(false);
   const [undoHideToast, setUndoHideToast] = useState<{ uid: string; title: string } | null>(null);
@@ -334,9 +336,14 @@ export const App: React.FC = () => {
     return count;
   }, [dataset, sync.hidden]);
 
-  // Grouped Random Events (identical names -> unified lists for batch or selective marking)
+  // Grouped Random Events & Easter Eggs (identical names -> unified lists for batch or selective marking)
   const randomEventGroups = useMemo(
     () => buildRandomEventGroups(allPoints, lang),
+    [allPoints, lang],
+  );
+
+  const easterEggGroups = useMemo(
+    () => buildEasterEggGroups(allPoints, lang),
     [allPoints, lang],
   );
 
@@ -346,19 +353,36 @@ export const App: React.FC = () => {
     return map;
   }, [randomEventGroups]);
 
+  const easterEggGroupByKey = useMemo(() => {
+    const map = new Map<string, MapPoint[]>();
+    for (const g of easterEggGroups) map.set(g.key, g.points);
+    return map;
+  }, [easterEggGroups]);
+
   const multiEventGroupsCount = useMemo(
     () => randomEventGroups.filter((g) => g.points.length >= 2).length,
     [randomEventGroups],
   );
 
+  const multiEggGroupsCount = useMemo(
+    () => easterEggGroups.filter((g) => g.points.length >= 2).length,
+    [easterEggGroups],
+  );
+
   const selectedSameEventPoints = useMemo(() => {
-    if (!selectedPoint || selectedPoint.kind !== 'marker' || selectedPoint.catId !== RANDOM_EVENT_CAT_ID) {
-      return undefined;
-    }
+    if (!selectedPoint || selectedPoint.kind !== 'marker') return undefined;
     const title = (lang === 'ru' ? selectedPoint.titleRu : selectedPoint.titleEn).trim();
-    const list = randomEventGroupByKey.get(normalizeEventTitleKey(title));
-    return list && list.length > 1 ? list : undefined;
-  }, [selectedPoint, lang, randomEventGroupByKey]);
+    const key = normalizeEventTitleKey(title);
+    if (selectedPoint.catId === RANDOM_EVENT_CAT_ID) {
+      const list = randomEventGroupByKey.get(key);
+      return list && list.length > 1 ? list : undefined;
+    }
+    if (selectedPoint.catId === EASTER_EGG_CAT_ID) {
+      const list = easterEggGroupByKey.get(key);
+      return list && list.length > 1 ? list : undefined;
+    }
+    return undefined;
+  }, [selectedPoint, lang, randomEventGroupByKey, easterEggGroupByKey]);
 
   // Filtered points for rendering on Canvas
   const visiblePoints = useMemo(() => {
@@ -1333,12 +1357,14 @@ export const App: React.FC = () => {
         customCount={sync.customPins.length}
         hiddenCount={activeHiddenCount}
         multiEventGroupsCount={multiEventGroupsCount}
+        multiEggGroupsCount={multiEggGroupsCount}
         visibleCount={visiblePoints.length}
         onApplyPreset={handleApplyPreset}
         onToggleCategory={handleToggleCategory}
         onToggleGroup={handleToggleGroup}
         onUpdateFilter={handleUpdateFilter}
-        onOpenRandomEvents={() => setRandomEventsOpen(true)}
+        onOpenRandomEvents={() => setGroupedModalKind('events')}
+        onOpenEasterEggs={() => setGroupedModalKind('eggs')}
         onOpenHiddenManager={() => {
           setProgressInitialTab('progress');
           setProgressFocusHidden(true);
@@ -1382,7 +1408,9 @@ export const App: React.FC = () => {
           onJumpToPoint={(pt) => handleJumpToPoint(pt, 6)}
           onToggleCollected={sync.toggleCollected}
           onSetCollectedMany={sync.setCollectedMany}
-          onOpenRandomEvents={() => setRandomEventsOpen(true)}
+          onOpenRandomEvents={() =>
+            setGroupedModalKind(selectedPoint?.catId === EASTER_EGG_CAT_ID ? 'eggs' : 'events')
+          }
           onSaveNote={sync.setNote}
           onDeleteCustomPin={handleDeleteCustomPin}
           onHidePoint={handleHidePoint}
@@ -1468,16 +1496,17 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* Grouped Random Events Modal */}
+      {/* Grouped Random Events & Easter Eggs Modal */}
       <RandomEventsModal
-        open={randomEventsOpen}
+        open={groupedModalKind !== null}
+        kind={groupedModalKind ?? 'events'}
         lang={lang}
-        groups={randomEventGroups}
+        groups={groupedModalKind === 'eggs' ? easterEggGroups : randomEventGroups}
         collected={sync.collected}
         onToggleCollected={sync.toggleCollected}
         onSetCollectedMany={sync.setCollectedMany}
         onSelectPoint={(pt) => handleJumpToPoint(pt, 6)}
-        onClose={() => setRandomEventsOpen(false)}
+        onClose={() => setGroupedModalKind(null)}
       />
 
       {/* Create Custom Pin Dialog */}

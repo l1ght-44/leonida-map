@@ -22,12 +22,14 @@ interface FilterSheetProps {
   customCount: number;
   hiddenCount?: number;
   multiEventGroupsCount?: number;
+  multiEggGroupsCount?: number;
   visibleCount: number;
   onApplyPreset: (presetId: string) => void;
   onToggleCategory: (catId: number) => void;
   onToggleGroup: (groupId: number) => void;
   onUpdateFilter: (patch: Partial<FilterState>) => void;
   onOpenRandomEvents?: () => void;
+  onOpenEasterEggs?: () => void;
   onOpenHiddenManager?: () => void;
   onClose: () => void;
 }
@@ -42,12 +44,14 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
   customCount,
   hiddenCount = 0,
   multiEventGroupsCount = 0,
+  multiEggGroupsCount = 0,
   visibleCount,
   onApplyPreset,
   onToggleCategory,
   onToggleGroup,
   onUpdateFilter,
   onOpenRandomEvents,
+  onOpenEasterEggs,
   onOpenHiddenManager,
   onClose,
 }) => {
@@ -241,6 +245,24 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
                   {lang === 'ru'
                     ? `Списки случайных событий (${multiEventGroupsCount} групп)`
                     : `Grouped Random Events (${multiEventGroupsCount} groups)`}
+                </span>
+              </button>
+            )}
+
+            {multiEggGroupsCount > 0 && onOpenEasterEggs && (
+              <button
+                type="button"
+                className="filter-egg-banner"
+                onClick={() => {
+                  onClose();
+                  onOpenEasterEggs();
+                }}
+              >
+                <ListChecks size={15} />
+                <span>
+                  {lang === 'ru'
+                    ? `Списки пасхалок (${multiEggGroupsCount} групп)`
+                    : `Grouped Easter Eggs (${multiEggGroupsCount} groups)`}
                 </span>
               </button>
             )}
