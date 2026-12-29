@@ -35,9 +35,10 @@ const STORAGE_KEYS = {
   LAST_BEACON_ID: 'leonida_last_beacon_id_v1',
 };
 
-const GIST_POLL_INTERVAL_MS = 4000;
-const GIST_HEARTBEAT_INTERVAL_MS = 45000;
-const GIST_PRESENCE_TTL_MS = 120000;
+const GIST_POLL_INTERVAL_MS = 6000;
+const GIST_HEARTBEAT_INTERVAL_MS = 90000;
+const GIST_PRESENCE_MIN_GAP_MS = 20000;
+const GIST_PRESENCE_TTL_MS = 240000;
 const GIST_BEACON_MAX_AGE_MS = 120000;
 
 function getOrCreateClientId(): string {
@@ -194,6 +195,8 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
   const gistPushInFlightRef = useRef(false);
   const gistPushQueuedRef = useRef<string | null>(null);
   const gistAuthFailedRef = useRef(false);
+  const gistBackoffUntilRef = useRef(0);
+  const gistLastPresencePushRef = useRef(0);
   const lastSeenBeaconIdRef = useRef<string | null>(
     (() => {
       try {
@@ -220,6 +223,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     const reload = () => {
       const next = loadGistConfig();
       gistAuthFailedRef.current = false;
+      gistBackoffUntilRef.current = 0;
       gistEtagRef.current = null;
       setGistError(null);
       setGistConfig(next);
@@ -354,10 +358,40 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     [deviceType],
   );
 
+  const handleGistError = useCallback((err: unknown) => {
+    const gErr = err as GistHttpError;
+    if (gErr?.isPermissionError || gErr?.status === 401 || gErr?.status === 404) {
+      gistAuthFailedRef.current = true;
+      setGistConnected(false);
+      setGistError(gErr.message);
+      return;
+    }
+    if (gErr?.isRateLimit || gErr?.status === 403 || gErr?.status === 429) {
+      const waitMs = gErr?.retryAfterMs ?? 60000;
+      gistBackoffUntilRef.current = Date.now() + waitMs;
+      setGistError(gErr.message);
+      return;
+    }
+    if (gErr?.message) {
+      setGistError(gErr.message);
+    }
+  }, []);
+
   const pushGistPresence = useCallback(
-    async (overrideBeacon?: BeaconPayload | null): Promise<boolean> => {
+    async (overrideBeacon?: BeaconPayload | null, force = false): Promise<boolean> => {
       const cfg = gistConfigRef.current;
       if (isLocalProxy || !isGistConfigured(cfg) || !cfg.enabled || gistAuthFailedRef.current) {
+        return false;
+      }
+      if (!force && Date.now() < gistBackoffUntilRef.current) {
+        return false;
+      }
+      // Cooldown automatic heartbeats to avoid GitHub secondary rate limits
+      if (
+        !force &&
+        overrideBeacon === undefined &&
+        Date.now() - gistLastPresencePushRef.current < GIST_PRESENCE_MIN_GAP_MS
+      ) {
         return false;
       }
       try {
@@ -365,34 +399,34 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
         const res = await patchGistFiles(cfg.token, cfg.gistId, {
           [GIST_LIVE_FILENAME]: JSON.stringify(nextLive),
         });
-        if (res.etag) gistEtagRef.current = res.etag;
+        gistLastPresencePushRef.current = Date.now();
+        // Reset ETag to null only if PATCH returned none so next GET refreshes cleanly
+        gistEtagRef.current = res.etag || null;
         gistLiveRef.current = nextLive;
         applyGistLiveState(nextLive);
         setGistConnected(true);
         setGistError(null);
         return true;
       } catch (err) {
-        const gErr = err as GistHttpError;
-        if (gErr?.status === 401 || gErr?.status === 404) {
-          gistAuthFailedRef.current = true;
-          setGistConnected(false);
-          setGistError(gErr.message);
-        }
+        handleGistError(err);
         return false;
       }
     },
-    [applyGistLiveState, buildNextGistLive],
+    [applyGistLiveState, buildNextGistLive, handleGistError],
   );
 
   const pushProfileToGist = useCallback(
-    async (profileId: string) => {
+    async (profileId: string): Promise<boolean> => {
       const cfg = gistConfigRef.current;
       if (isLocalProxy || !isGistConfigured(cfg) || !cfg.enabled || gistAuthFailedRef.current) {
-        return;
+        return false;
+      }
+      if (Date.now() < gistBackoffUntilRef.current) {
+        return false;
       }
       if (gistPushInFlightRef.current) {
         gistPushQueuedRef.current = profileId;
-        return;
+        return false;
       }
 
       gistPushInFlightRef.current = true;
@@ -400,7 +434,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
 
       try {
         let localProfile = profilesRef.current[profileId];
-        if (!localProfile) return;
+        if (!localProfile) return false;
 
         // Conditional pre-check: 304 Not Modified costs 0 GitHub rate limit
         const check = await fetchGistConditional(cfg.token, cfg.gistId, gistEtagRef.current);
@@ -430,7 +464,8 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
           [GIST_PROFILE_FILENAME]: JSON.stringify(localProfile),
           [GIST_LIVE_FILENAME]: JSON.stringify(nextLive),
         });
-        if (patched.etag) gistEtagRef.current = patched.etag;
+        gistLastPresencePushRef.current = Date.now();
+        gistEtagRef.current = patched.etag || null;
         gistLiveRef.current = nextLive;
         applyGistLiveState(nextLive);
 
@@ -439,27 +474,24 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
         setGistConnected(true);
         setGistError(null);
         saveGistConfig({ ...cfg, lastSyncAt: now }, true);
+        return true;
       } catch (err) {
-        const gErr = err as GistHttpError;
-        if (gErr?.status === 401 || gErr?.status === 404) {
-          gistAuthFailedRef.current = true;
-          setGistConnected(false);
-          setGistError(gErr.message);
-        }
+        handleGistError(err);
+        return false;
       } finally {
         gistPushInFlightRef.current = false;
         const queued = gistPushQueuedRef.current;
-        if (queued) {
+        if (queued && !gistAuthFailedRef.current && Date.now() >= gistBackoffUntilRef.current) {
           gistPushQueuedRef.current = null;
           void pushProfileToGist(queued);
         }
       }
     },
-    [applyGistLiveState, buildNextGistLive],
+    [applyGistLiveState, buildNextGistLive, handleGistError],
   );
 
   const pollGistOnce = useCallback(
-    async (forceFull = false) => {
+    async (forceFull = false): Promise<boolean> => {
       const cfg = gistConfigRef.current;
       if (
         isLocalProxy ||
@@ -468,11 +500,14 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
         gistAuthFailedRef.current ||
         gistPollInFlightRef.current
       ) {
-        return;
+        return false;
+      }
+      if (!forceFull && Date.now() < gistBackoffUntilRef.current) {
+        return false;
       }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setGistConnected(false);
-        return;
+        return false;
       }
 
       gistPollInFlightRef.current = true;
@@ -484,12 +519,14 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
         );
         if (res.etag) gistEtagRef.current = res.etag;
         setGistConnected(true);
-        setGistError(null);
+        if (Date.now() >= gistBackoffUntilRef.current) {
+          setGistError(null);
+        }
 
         if (res.notModified) {
           // Still refresh active device pruning against current wall clock
           applyGistLiveState(gistLiveRef.current);
-          return;
+          return false;
         }
 
         if (res.liveState) {
@@ -529,23 +566,18 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
         setLastSyncedAt(now);
         saveGistConfig({ ...cfg, lastSyncAt: now }, true);
 
-        if (remoteNeedsLocal || forceFull) {
-          await pushProfileToGist(pid);
+        if (remoteNeedsLocal) {
+          return await pushProfileToGist(pid);
         }
+        return false;
       } catch (err) {
-        const gErr = err as GistHttpError;
-        if (gErr?.status === 401 || gErr?.status === 404) {
-          gistAuthFailedRef.current = true;
-          setGistConnected(false);
-          setGistError(gErr.message);
-        } else if (gErr?.status === 403 || gErr?.status === 429) {
-          setGistError(gErr.message);
-        }
+        handleGistError(err);
+        return false;
       } finally {
         gistPollInFlightRef.current = false;
       }
     },
-    [applyGistLiveState, pushProfileToGist],
+    [applyGistLiveState, handleGistError, pushProfileToGist],
   );
 
   const pushProfileImmediate = useCallback(
@@ -796,8 +828,9 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
     const bootstrap = async () => {
-      await pollGistOnce(true);
-      if (!cancelled && !gistAuthFailedRef.current) {
+      // First pull remote profile & presence; only send a separate presence PATCH if profile wasn't just pushed
+      const alreadyPushed = await pollGistOnce(true);
+      if (!cancelled && !alreadyPushed && !gistAuthFailedRef.current) {
         await pushGistPresence();
       }
     };
@@ -818,7 +851,6 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         void pollGistOnce(false);
-        void pushGistPresence();
       } else if (dirtyProfileRef.current) {
         void pushProfileToGist(dirtyProfileRef.current);
       }
@@ -826,8 +858,8 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
 
     const onOnline = () => {
       gistAuthFailedRef.current = false;
+      gistBackoffUntilRef.current = 0;
       void pollGistOnce(false);
-      void pushGistPresence();
     };
 
     document.addEventListener('visibilitychange', onVisible);
@@ -1198,7 +1230,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
         lng: pt.lng,
         sentAt: Date.now(),
       };
-      const ok = await pushGistPresence(beacon);
+      const ok = await pushGistPresence(beacon, true);
       return ok ? Math.max(1, connectedDevices.length - 1) : 0;
     },
     [connectedDevices.length, deviceType, pushGistPresence],
@@ -1210,6 +1242,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
       return;
     }
     gistAuthFailedRef.current = false;
+    gistBackoffUntilRef.current = 0;
     await pollGistOnce(true);
   }, [pollGistOnce, pullAndReconcile]);
 

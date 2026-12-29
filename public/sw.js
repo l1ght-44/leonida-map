@@ -1,4 +1,4 @@
-const CACHE_NAME = 'leonida-pwa-v12';
+const CACHE_NAME = 'leonida-pwa-v13';
 
 const APP_SHELL = [
   './',

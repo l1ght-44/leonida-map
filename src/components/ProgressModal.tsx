@@ -24,7 +24,13 @@ import {
 import { isLocalProxy } from '../config/assets';
 import { CustomPin, Lang, MapPoint, NormalizedDataset } from '../types/map';
 import { GistSyncConfig, SyncServerInfo } from '../types/sync';
-import { createPrivateGist, loadGistConfig, saveGistConfig, syncWithGist } from '../utils/gistSync';
+import {
+  createPrivateGist,
+  loadGistConfig,
+  normalizeGistId,
+  saveGistConfig,
+  syncWithGist,
+} from '../utils/gistSync';
 import { exportBackupJson, parseImportedBackup } from '../utils/storage';
 import { LeonidaSyncApi } from '../utils/syncClient';
 import { PwaInstallState } from '../utils/usePwaInstall';
@@ -280,7 +286,8 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
   };
 
   const handleGistSync = async () => {
-    if (!gistCfg.token.trim() || !gistCfg.gistId.trim()) {
+    const cleanId = normalizeGistId(gistCfg.gistId);
+    if (!gistCfg.token.trim() || !cleanId) {
       setGistStatus(
         lang === 'ru' ? 'Заполните Token и Gist ID' : 'Fill in Token and Gist ID',
       );
@@ -289,16 +296,30 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
     setGistBusy(true);
     setGistStatus(null);
     try {
-      const merged = await syncWithGist(gistCfg.token, gistCfg.gistId, sync.activeProfile);
-      sync.applyMergedProfile(merged, false);
+      const wasEnabled = gistCfg.enabled;
+      const myDevice: 'pc' | 'mobile' =
+        typeof window !== 'undefined' && window.innerWidth < 960 ? 'mobile' : 'pc';
+      const result = await syncWithGist(gistCfg.token, cleanId, sync.activeProfile, {
+        presence: {
+          [sync.clientId]: {
+            id: sync.clientId,
+            device: myDevice,
+            lastSeen: Date.now(),
+          },
+        },
+        beacon: null,
+      });
+      sync.applyMergedProfile(result.profile, false);
       const next: GistSyncConfig = {
         ...gistCfg,
+        gistId: cleanId,
         enabled: true,
         autoSync: gistCfg.autoSync !== false,
         lastSyncAt: Date.now(),
       };
       setGistCfg(next);
-      saveGistConfig(next);
+      // Avoid tearing down and double-PATCHing if the auto-sync loop is already running
+      saveGistConfig(next, wasEnabled);
       setGistStatus(
         lang === 'ru'
           ? 'Синхронизация выполнена! Авто-режим и маячок активны.'
@@ -380,8 +401,8 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                         : sync.syncStatus === 'online'
                           ? sync.syncTransport === 'gist'
                             ? lang === 'ru'
-                              ? 'Авто-синхронизация GitHub Gist (4 сек · маячок активен)'
-                              : 'GitHub Gist auto-sync active (4s · beacon ready)'
+                              ? 'Авто-синхронизация GitHub Gist (6 сек · маячок активен)'
+                              : 'GitHub Gist auto-sync active (6s · beacon ready)'
                             : lang === 'ru'
                               ? 'Локальный сервер активен'
                               : 'Local sync server active'
@@ -487,8 +508,8 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                   </div>
                   <p className="custom-pin-tip">
                     {lang === 'ru'
-                      ? 'Введите один и тот же GitHub Token и Gist ID на ПК и телефоне — отметки, удаления, заметки и кнопка «Показать точку на другом устройстве» будут синхронизироваться автоматически каждые 4 сек (через ETag/304 без расхода лимита GitHub).'
-                      : 'Enter the same GitHub Token and Gist ID on PC and phone — collected pins, notes, hidden duplicates, and "Send to Phone/PC" beacons sync automatically every 4s (via ETag/304 without burning API quota).'}
+                      ? 'Введите один и тот же GitHub Token и Gist ID на ПК и телефоне — отметки, удаления, заметки и кнопка «Показать точку на другом устройстве» будут синхронизироваться автоматически каждые 6 сек (через ETag/304 без расхода лимита GitHub).'
+                      : 'Enter the same GitHub Token and Gist ID on PC and phone — collected pins, notes, hidden duplicates, and "Send to Phone/PC" beacons sync automatically every 6s (via ETag/304 without burning API quota).'}
                   </p>
                 </div>
               )}
@@ -690,8 +711,8 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                         className="gist-input"
                         value={gistCfg.gistId}
                         onChange={(e) => {
-                          const gistId = e.target.value;
-                          const ready = gistCfg.token.trim().length >= 16 && gistId.trim().length >= 20;
+                          const gistId = normalizeGistId(e.target.value);
+                          const ready = gistCfg.token.trim().length >= 16 && gistId.length >= 20;
                           const next: GistSyncConfig = {
                             ...gistCfg,
                             gistId,
@@ -741,8 +762,8 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                         />
                         <span>
                           {lang === 'ru'
-                            ? 'Авто-синхронизация и маячок (проверка каждые 4 сек)'
-                            : 'Auto-sync & live beacon (poll every 4s)'}
+                            ? 'Авто-синхронизация и маячок (проверка каждые 6 сек)'
+                            : 'Auto-sync & live beacon (poll every 6s)'}
                         </span>
                       </label>
                     )}

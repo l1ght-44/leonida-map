@@ -8,12 +8,135 @@ export const GIST_CONFIG_EVENT = 'leonida-gist-config-changed';
 
 export interface GistHttpError extends Error {
   status?: number;
+  retryAfterMs?: number;
+  isPermissionError?: boolean;
+  isRateLimit?: boolean;
 }
 
-function makeGistError(message: string, status?: number): GistHttpError {
+function makeGistError(
+  message: string,
+  opts?: {
+    status?: number;
+    retryAfterMs?: number;
+    isPermissionError?: boolean;
+    isRateLimit?: boolean;
+  },
+): GistHttpError {
   const err = new Error(message) as GistHttpError;
-  err.status = status;
+  err.status = opts?.status;
+  err.retryAfterMs = opts?.retryAfterMs;
+  err.isPermissionError = opts?.isPermissionError;
+  err.isRateLimit = opts?.isRateLimit;
   return err;
+}
+
+async function buildGistResponseError(res: Response, fallbackPrefix: string): Promise<GistHttpError> {
+  const status = res.status;
+  let apiMessage = '';
+  try {
+    const body = await res.json();
+    if (body && typeof body.message === 'string') {
+      apiMessage = body.message;
+    }
+  } catch {
+    // ignore non-JSON body
+  }
+
+  const remHeader = res.headers.get('x-ratelimit-remaining');
+  const resetHeader = res.headers.get('x-ratelimit-reset');
+  const retryAfterHeader = res.headers.get('retry-after');
+  const scopesHeader = res.headers.get('x-oauth-scopes');
+  const msgLower = apiMessage.toLowerCase();
+
+  let retryAfterMs: number | undefined;
+  if (retryAfterHeader) {
+    const sec = Number(retryAfterHeader);
+    if (Number.isFinite(sec) && sec > 0) {
+      retryAfterMs = sec * 1000;
+    }
+  }
+
+  if (status === 401) {
+    return makeGistError(
+      '401: Неверный или просроченный GitHub Token. Создайте новый токен с правом записи в Gist.',
+      { status, isPermissionError: true },
+    );
+  }
+
+  if (status === 404) {
+    return makeGistError(
+      '404: Gist не найден или недоступен для этого токена. Проверьте Gist ID и права токена.',
+      { status, isPermissionError: true },
+    );
+  }
+
+  if (status === 403 || status === 429) {
+    const isSecondary =
+      msgLower.includes('secondary rate limit') ||
+      msgLower.includes('abuse detection') ||
+      status === 429;
+    const isPrimary =
+      remHeader === '0' || msgLower.includes('api rate limit exceeded');
+
+    if (isSecondary) {
+      const waitSec = Math.ceil((retryAfterMs ?? 60000) / 1000);
+      return makeGistError(
+        `403: Временный лимит GitHub на частые изменения (повтор через ~${waitSec} сек).`,
+        {
+          status,
+          retryAfterMs: retryAfterMs ?? 60000,
+          isRateLimit: true,
+        },
+      );
+    }
+
+    if (isPrimary) {
+      let resetText = '';
+      if (resetHeader && Number.isFinite(Number(resetHeader))) {
+        const resetMs = Number(resetHeader) * 1000;
+        const waitMs = Math.max(30000, resetMs - Date.now());
+        retryAfterMs = Math.min(waitMs, 60 * 60 * 1000);
+        resetText = ` (сброс в ${new Date(resetMs).toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        })})`;
+      }
+      return makeGistError(
+        `403: Исчерпан лимит запросов GitHub API${resetText}.`,
+        { status, retryAfterMs: retryAfterMs ?? 60000, isRateLimit: true },
+      );
+    }
+
+    // Missing write scope on Fine-grained or Classic PAT
+    const looksLikePermission =
+      msgLower.includes('resource not accessible') ||
+      msgLower.includes('must have') ||
+      msgLower.includes('scope') ||
+      msgLower.includes('not authorized') ||
+      (scopesHeader !== null && !scopesHeader.includes('gist'));
+
+    if (looksLikePermission || status === 403) {
+      const detail = apiMessage ? ` [${apiMessage}]` : '';
+      return makeGistError(
+        `403: Нет прав на изменение Gist${detail}. Для Fine-grained токена (github_pat_…) включите Account permissions → Gists → Read and write. Для Classic токена (ghp_…) отметьте галочку gist.`,
+        { status, isPermissionError: true },
+      );
+    }
+  }
+
+  return makeGistError(
+    `${fallbackPrefix} (${status})${apiMessage ? `: ${apiMessage}` : ''}`,
+    { status },
+  );
+}
+
+export function normalizeGistId(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) return '';
+  // Allow pasting full URL like https://gist.github.com/user/abcd1234...
+  const urlMatch = trimmed.match(/gist\.github\.com\/(?:[^/]+\/)?([a-f0-9]{20,})/i);
+  if (urlMatch) return urlMatch[1];
+  return trimmed.replace(/^\/+|\/+$/g, '');
 }
 
 export function loadGistConfig(): GistSyncConfig {
@@ -47,7 +170,7 @@ export function saveGistConfig(cfg: GistSyncConfig, silent = false): void {
 }
 
 export function isGistConfigured(cfg: GistSyncConfig): boolean {
-  return cfg.token.trim().length >= 16 && cfg.gistId.trim().length >= 20;
+  return cfg.token.trim().length >= 16 && normalizeGistId(cfg.gistId).length >= 20;
 }
 
 function authHeaders(token: string, extra?: Record<string, string>): Record<string, string> {
@@ -84,9 +207,10 @@ export async function fetchGistConditional(
   gistId: string,
   etag?: string | null,
 ): Promise<GistConditionalResult> {
+  const cleanId = normalizeGistId(gistId);
   const headers = authHeaders(token, etag ? { 'If-None-Match': etag } : undefined);
 
-  const res = await fetch(`https://api.github.com/gists/${gistId.trim()}`, {
+  const res = await fetch(`https://api.github.com/gists/${cleanId}`, {
     method: 'GET',
     headers,
     cache: 'no-store',
@@ -107,7 +231,7 @@ export async function fetchGistConditional(
   }
 
   if (!res.ok) {
-    throw makeGistError(`GitHub Gist error (${res.status})`, res.status);
+    throw await buildGistResponseError(res, 'Не удалось прочитать Gist');
   }
 
   const gistData = await res.json();
@@ -162,19 +286,20 @@ export async function patchGistFiles(
   gistId: string,
   files: Record<string, string>,
 ): Promise<GistPatchResult> {
+  const cleanId = normalizeGistId(gistId);
   const payloadFiles: Record<string, { content: string }> = {};
   for (const [name, content] of Object.entries(files)) {
     payloadFiles[name] = { content };
   }
 
-  const res = await fetch(`https://api.github.com/gists/${gistId.trim()}`, {
+  const res = await fetch(`https://api.github.com/gists/${cleanId}`, {
     method: 'PATCH',
     headers: authHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify({ files: payloadFiles }),
   });
 
   if (!res.ok) {
-    throw makeGistError(`Не удалось обновить Gist (${res.status})`, res.status);
+    throw await buildGistResponseError(res, 'Не удалось обновить Gist');
   }
 
   const remHeader = res.headers.get('x-ratelimit-remaining');
@@ -211,11 +336,11 @@ export async function createPrivateGist(
   });
 
   if (!res.ok) {
-    throw makeGistError(`GitHub Gist error (${res.status})`, res.status);
+    throw await buildGistResponseError(res, 'Не удалось создать Gist');
   }
   const data = await res.json();
   if (!data?.id) {
-    throw makeGistError('GitHub did not return Gist ID');
+    throw makeGistError('GitHub не вернул Gist ID');
   }
   return String(data.id);
 }
@@ -224,16 +349,36 @@ export async function syncWithGist(
   token: string,
   gistId: string,
   localProfile: SyncProfileData,
-): Promise<SyncProfileData> {
+  initialLive?: GistLiveState,
+): Promise<{ profile: SyncProfileData; liveState: GistLiveState | null; etag: string | null }> {
   const fetched = await fetchGistConditional(token, gistId, null);
   let merged = localProfile;
   if (fetched.profile) {
     merged = mergeProfiles(localProfile, fetched.profile).profile;
   }
 
-  await patchGistFiles(token, gistId, {
+  const filesToPatch: Record<string, string> = {
     [GIST_PROFILE_FILENAME]: JSON.stringify(merged),
-  });
+  };
 
-  return merged;
+  let nextLive: GistLiveState | null = fetched.liveState;
+  if (initialLive) {
+    const mergedPresence = {
+      ...(fetched.liveState?.presence || {}),
+      ...initialLive.presence,
+    };
+    nextLive = {
+      presence: mergedPresence,
+      beacon: fetched.liveState?.beacon ?? null,
+    };
+    filesToPatch[GIST_LIVE_FILENAME] = JSON.stringify(nextLive);
+  }
+
+  const patched = await patchGistFiles(token, gistId, filesToPatch);
+
+  return {
+    profile: merged,
+    liveState: nextLive,
+    etag: patched.etag ?? fetched.etag,
+  };
 }
