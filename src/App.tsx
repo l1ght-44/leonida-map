@@ -306,16 +306,26 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Merge dataset points (excluding user-hidden/deleted markers) + custom personal pins
+  // Merge dataset points (excluding user-hidden supplementary markers; core 6i6 points are always protected) + custom personal pins
   const allPoints = useMemo(() => {
     if (!dataset) return [];
     const base =
       sync.hidden.size === 0
         ? dataset.points
-        : dataset.points.filter((p) => !sync.hidden.has(p.uid));
+        : dataset.points.filter((p) => p.isCore || !sync.hidden.has(p.uid));
     if (sync.customPins.length === 0) return base;
     return [...sync.customPins.map(customPinToMapPoint), ...base];
   }, [dataset, sync.customPins, sync.hidden]);
+
+  const activeHiddenCount = useMemo(() => {
+    if (!dataset || sync.hidden.size === 0) return 0;
+    let count = 0;
+    for (const uid of sync.hidden) {
+      const pt = dataset.pointByUid.get(uid);
+      if (!pt || !pt.isCore) count++;
+    }
+    return count;
+  }, [dataset, sync.hidden]);
 
   // Filtered points for rendering on Canvas
   const visiblePoints = useMemo(() => {
@@ -349,7 +359,11 @@ export const App: React.FC = () => {
       out.push(p);
     }
 
-    if (selectedPoint && !includedSelected && !sync.hidden.has(selectedPoint.uid)) {
+    if (
+      selectedPoint &&
+      !includedSelected &&
+      (selectedPoint.isCore || !sync.hidden.has(selectedPoint.uid))
+    ) {
       out.push(selectedPoint);
     }
 
@@ -608,6 +622,7 @@ export const App: React.FC = () => {
   };
 
   const handleHidePoint = (pt: MapPoint) => {
+    if (pt.isCore || pt.kind !== 'marker') return;
     sync.hidePoint(pt.uid);
     setSelectedPoint(null);
     setNearbyPoints((prev) => prev.filter((p) => p.uid !== pt.uid));
@@ -932,7 +947,7 @@ export const App: React.FC = () => {
                   <CheckCircle2 size={17} color="#10b981" />
                   <span>
                     {sync.collected.size}{' '}
-                    <small>/ {Math.max(0, dataset.points.length - sync.hidden.size)}</small>
+                    <small>/ {Math.max(0, dataset.points.length - activeHiddenCount)}</small>
                   </span>
                 </button>
 
@@ -1283,7 +1298,7 @@ export const App: React.FC = () => {
         filters={filters}
         collected={sync.collected}
         customCount={sync.customPins.length}
-        hiddenCount={sync.hidden.size}
+        hiddenCount={activeHiddenCount}
         visibleCount={visiblePoints.length}
         onApplyPreset={handleApplyPreset}
         onToggleCategory={handleToggleCategory}

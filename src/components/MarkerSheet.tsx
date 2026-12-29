@@ -10,6 +10,7 @@ import {
   Maximize2,
   Monitor,
   Moon,
+  ShieldCheck,
   Smartphone,
   StickyNote,
   Trash2,
@@ -237,9 +238,15 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
         </div>
       )}
 
-      {/* Special tags (Missable / Night / Prototype / Class) */}
-      {(point.isMissable || point.isNight || veh?.proto || veh?.trackerRu) && (
+      {/* Special tags (Core 6i6 / Missable / Night / Prototype / Class) */}
+      {(point.isCore || point.isMissable || point.isNight || veh?.proto || veh?.trackerRu) && (
         <div className="inspector-tags-row">
+          {point.isCore && (
+            <span className="meta-chip chip-core">
+              <ShieldCheck size={13} />
+              {lang === 'ru' ? 'Ключевая точка (6i6)' : 'Core Point (6i6)'}
+            </span>
+          )}
           {point.isMissable && (
             <span className="meta-chip chip-danger">
               <AlertTriangle size={13} />
@@ -347,7 +354,7 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
         />
       </div>
 
-      {/* Delete custom pin or hide duplicate marker */}
+      {/* Delete custom pin or hide supplementary (non-6i6) duplicate marker */}
       {point.kind === 'custom' && onDeleteCustomPin ? (
         <button
           type="button"
@@ -361,6 +368,8 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
           <span>{lang === 'ru' ? 'Удалить мою метку' : 'Delete My Pin'}</span>
         </button>
       ) : (
+        !point.isCore &&
+        point.kind === 'marker' &&
         onHidePoint && (
           <button
             type="button"
@@ -404,6 +413,13 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
                   >
                     <AtlasIcon rect={np.rect} color={np.color} size={18} badgeText={np.badgeLabel} />
                     <span>{(lang === 'ru' ? np.titleRu : np.titleEn).slice(0, 18)}</span>
+                    {np.isCore ? (
+                      <span className="nearby-src-pill core">6i6</span>
+                    ) : np.kind === 'marker' ? (
+                      <span className="nearby-src-pill extra">
+                        {lang === 'ru' ? 'Доп' : 'Ext'}
+                      </span>
+                    ) : null}
                   </button>
                 ))}
               </div>
@@ -421,6 +437,30 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
               <span className="inspector-cat-text" style={{ color: point.color }}>
                 {category}
               </span>
+              {point.isCore ? (
+                <span
+                  className="source-badge source-core"
+                  title={
+                    lang === 'ru'
+                      ? 'Оригинальная ключевая точка 6i6 (нельзя удалить)'
+                      : 'Original 6i6 core point (protected)'
+                  }
+                >
+                  <ShieldCheck size={12} />
+                  <span>6i6</span>
+                </span>
+              ) : point.kind === 'marker' ? (
+                <span
+                  className="source-badge source-extra"
+                  title={
+                    lang === 'ru'
+                      ? 'Дополнительная метка из объединённой базы (можно удалить, если дубль)'
+                      : 'Supplementary marker (can be deleted if duplicate)'
+                  }
+                >
+                  {lang === 'ru' ? 'Доп.' : 'Extra'}
+                </span>
+              ) : null}
             </div>
             <button
               type="button"
@@ -542,6 +582,13 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
                 >
                   <AtlasIcon rect={np.rect} color={np.color} size={18} badgeText={np.badgeLabel} />
                   <span>{(lang === 'ru' ? np.titleRu : np.titleEn).slice(0, 16)}</span>
+                  {np.isCore ? (
+                    <span className="nearby-src-pill core">6i6</span>
+                  ) : np.kind === 'marker' ? (
+                    <span className="nearby-src-pill extra">
+                      {lang === 'ru' ? 'Доп' : 'Ext'}
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -571,6 +618,16 @@ export const MarkerSheet: React.FC<MarkerSheetProps> = ({
                 <span className="inspector-cat-text" style={{ color: point.color }}>
                   {category}
                 </span>
+                {point.isCore ? (
+                  <span className="source-badge source-core">
+                    <ShieldCheck size={11} />
+                    <span>6i6</span>
+                  </span>
+                ) : point.kind === 'marker' ? (
+                  <span className="source-badge source-extra">
+                    {lang === 'ru' ? 'Доп.' : 'Extra'}
+                  </span>
+                ) : null}
               </div>
               <h2 className="inspector-title">{title}</h2>
             </div>

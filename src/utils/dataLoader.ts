@@ -67,6 +67,7 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
     categories: [...g.categories],
   }));
   let mergedMarkers = rawMap.markers;
+  const extraMarkerIds = new Set<number>();
 
   if (extraData && Array.isArray(extraData.markers)) {
     const existingGroupIds = new Set(mergedGroups.map((g) => g.id));
@@ -93,6 +94,7 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
     const existingMarkerIds = new Set(rawMap.markers.map((m) => m[0]));
     const extraFiltered = extraData.markers.filter((m) => !existingMarkerIds.has(m[0]));
     if (extraFiltered.length > 0) {
+      for (const em of extraFiltered) extraMarkerIds.add(em[0]);
       mergedMarkers = [...rawMap.markers, ...extraFiltered];
     }
   }
@@ -203,6 +205,7 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       img: resolveAssetPath(imgPath),
       code: linkedVeh?.code || undefined,
       vehicle: linkedVeh,
+      isCore: !extraMarkerIds.has(id),
       isNight,
       isMissable,
       searchText: `${titleRu} ${titleEn} ${cat?.ru ?? ''} ${cat?.en ?? ''} ${linkedVeh?.proto ?? ''} ${linkedVeh?.code ?? ''} ${cleanDescRu.slice(0, 160)}`.toLowerCase(),
@@ -257,6 +260,7 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       img: resolveAssetPath(v.img),
       code: v.code || undefined,
       vehicle: v,
+      isCore: true,
       isNight: NIGHT_REGEX.test(combined),
       isMissable: Boolean(v.missable) || MISSABLE_REGEX.test(combined),
       searchText: `${v.nameRu} ${v.name} ${v.proto ?? ''} ${v.protoRu ?? ''} ${v.vclass ?? ''} ${v.districtRu ?? ''} ${v.code ?? ''} ${v.collectionRu ?? ''} топ авто`.toLowerCase(),
@@ -298,6 +302,7 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
       img: resolveAssetPath(imgPath),
       code: c.code,
       vehicle: linkedVeh,
+      isCore: true,
       isNight: false,
       isMissable: Boolean(linkedVeh?.missable),
       searchText: `${c.titleRu} ${c.titleEn} ${c.code} ${c.whereRu} ${c.whereEn} код гаража сейф`.toLowerCase(),
@@ -359,6 +364,7 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
         img: resolveAssetPath(v.img),
         code: v.code || undefined,
         vehicle: v,
+        isCore: true,
         isNight: false,
         isMissable: Boolean(v.missable),
         searchText: `${v.nameRu} ${v.name} ${v.proto ?? ''} ${v.vclass ?? ''} ${v.code ?? ''}`.toLowerCase(),
@@ -423,6 +429,7 @@ export function customPinToMapPoint(pin: CustomPin): MapPoint {
     color: pin.color || '#10b981',
     rect: null,
     badgeLabel: '★',
+    isCore: false,
     isNight: false,
     isMissable: false,
     searchText: `${pin.title} ${pin.note} моя метка личная`.toLowerCase(),

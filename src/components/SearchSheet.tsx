@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, KeyRound, MapPin, Search, X } from 'lucide-react';
+import { Check, KeyRound, MapPin, Search, ShieldCheck, X } from 'lucide-react';
 import { Lang, MapPoint, RawRegion } from '../types/map';
 import { AtlasIcon } from './AtlasIcon';
 
@@ -221,6 +221,16 @@ export const SearchSheet: React.FC<SearchSheetProps> = ({
                     {pt.vehicle?.proto && ` · ${pt.vehicle.proto}`}
                   </span>
                 </div>
+                {pt.isCore ? (
+                  <span className="source-badge source-core compact">
+                    <ShieldCheck size={11} />
+                    <span>6i6</span>
+                  </span>
+                ) : pt.kind === 'marker' ? (
+                  <span className="source-badge source-extra compact">
+                    {lang === 'ru' ? 'Доп.' : 'Extra'}
+                  </span>
+                ) : null}
                 {pt.code && (
                   <span className="result-code-pill">
                     <KeyRound size={12} />

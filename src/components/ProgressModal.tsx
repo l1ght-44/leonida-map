@@ -151,6 +151,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
     const list: { uid: string; point: MapPoint | null; title: string; cat: string }[] = [];
     for (const uid of sync.hidden) {
       const pt = dataset.pointByUid.get(uid) ?? null;
+      if (pt?.isCore) continue;
       list.push({
         uid,
         point: pt,
@@ -171,7 +172,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
 
   if (!open) return null;
 
-  const totalItems = Math.max(0, dataset.points.length - sync.hidden.size);
+  const totalItems = Math.max(0, dataset.points.length - hiddenEntries.length);
   const collectedTotal = sync.collected.size;
   const pct = totalItems > 0 ? ((collectedTotal / totalItems) * 100).toFixed(1) : '0.0';
   const totalEvents = dataset.categoryMap.get(10279)?.count ?? 0;
@@ -808,16 +809,16 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                 <div className="custom-pins-header">
                   <span className="section-label">
                     {lang === 'ru'
-                      ? `Удалённые метки (${sync.hidden.size})`
-                      : `Deleted Markers (${sync.hidden.size})`}
+                      ? `Удалённые метки (${hiddenEntries.length})`
+                      : `Deleted Markers (${hiddenEntries.length})`}
                   </span>
-                  {sync.hidden.size > 0 &&
+                  {hiddenEntries.length > 0 &&
                     (!confirmRestoreAll ? (
                       <button
                         type="button"
                         className="btn-restore-all"
                         onClick={() => {
-                          if (sync.hidden.size === 1) {
+                          if (hiddenEntries.length === 1) {
                             sync.restoreAllHidden();
                           } else {
                             setConfirmRestoreAll(true);
@@ -827,8 +828,8 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                         <RotateCcw size={13} />
                         <span>
                           {lang === 'ru'
-                            ? `Восстановить все (${sync.hidden.size})`
-                            : `Restore All (${sync.hidden.size})`}
+                            ? `Восстановить все (${hiddenEntries.length})`
+                            : `Restore All (${hiddenEntries.length})`}
                         </span>
                       </button>
                     ) : (
@@ -855,15 +856,15 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                     ))}
                 </div>
 
-                {sync.hidden.size === 0 ? (
+                {hiddenEntries.length === 0 ? (
                   <p className="custom-pin-tip">
                     {lang === 'ru'
-                      ? 'Вы можете точечно удалить любой дубль в карточке метки — здесь его можно будет восстановить выборочно или вернуть все сразу.'
-                      : 'You can delete any duplicate marker from its card — restore them individually or all at once here.'}
+                      ? 'Вы можете точечно удалить любой дубль из дополнительных меток («Доп.») в его карточке — здесь его можно восстановить выборочно или вернуть все сразу. Оригинальные точки 6i6 защищены от удаления.'
+                      : 'You can delete any duplicate supplementary ("Extra") marker from its card — restore them individually or all at once here. Original 6i6 points are protected.'}
                   </p>
                 ) : (
                   <>
-                    {sync.hidden.size > 5 && (
+                    {hiddenEntries.length > 5 && (
                       <div className="cat-filter-search">
                         <Search size={14} />
                         <input

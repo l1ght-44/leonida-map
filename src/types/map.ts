@@ -135,6 +135,7 @@ export interface MapPoint {
   img?: string;
   code?: string;
   vehicle?: RawVehicle;
+  isCore?: boolean;
   isNight: boolean;
   isMissable: boolean;
   searchText: string;
