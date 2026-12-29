@@ -74,6 +74,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
   const [gistCfg, setGistCfg] = useState<GistSyncConfig>(() => loadGistConfig());
   const [gistBusy, setGistBusy] = useState(false);
   const [gistStatus, setGistStatus] = useState<string | null>(null);
+  const [copiedGistId, setCopiedGistId] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const gistBodyRef = useRef<HTMLDivElement | null>(null);
@@ -247,17 +248,29 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
     setGistBusy(true);
     setGistStatus(null);
     try {
-      const id = await createPrivateGist(gistCfg.token, sync.activeProfile);
+      const id = await createPrivateGist(gistCfg.token, sync.activeProfile, {
+        presence: {
+          [sync.clientId]: {
+            id: sync.clientId,
+            device: typeof window !== 'undefined' && window.innerWidth < 960 ? 'mobile' : 'pc',
+            lastSeen: Date.now(),
+          },
+        },
+        beacon: null,
+      });
       const next: GistSyncConfig = {
         ...gistCfg,
         enabled: true,
+        autoSync: gistCfg.autoSync !== false,
         gistId: id,
         lastSyncAt: Date.now(),
       };
       setGistCfg(next);
       saveGistConfig(next);
       setGistStatus(
-        lang === 'ru' ? `Создан приватный Gist: ${id}` : `Private Gist created: ${id}`,
+        lang === 'ru'
+          ? `Создан приватный Gist (${id}) — авто-синхронизация и маячок включены!`
+          : `Private Gist created (${id}) — auto-sync & beacon enabled!`,
       );
     } catch (err) {
       setGistStatus(err instanceof Error ? err.message : 'Ошибка GitHub Gist');
@@ -277,11 +290,20 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
     setGistStatus(null);
     try {
       const merged = await syncWithGist(gistCfg.token, gistCfg.gistId, sync.activeProfile);
-      sync.applyMergedProfile(merged, true);
-      const next: GistSyncConfig = { ...gistCfg, enabled: true, lastSyncAt: Date.now() };
+      sync.applyMergedProfile(merged, false);
+      const next: GistSyncConfig = {
+        ...gistCfg,
+        enabled: true,
+        autoSync: gistCfg.autoSync !== false,
+        lastSyncAt: Date.now(),
+      };
       setGistCfg(next);
       saveGistConfig(next);
-      setGistStatus(lang === 'ru' ? 'Синхронизация с Gist выполнена!' : 'Gist sync complete!');
+      setGistStatus(
+        lang === 'ru'
+          ? 'Синхронизация выполнена! Авто-режим и маячок активны.'
+          : 'Sync complete! Auto-sync & beacon active.',
+      );
     } catch (err) {
       setGistStatus(err instanceof Error ? err.message : 'Ошибка синхронизации Gist');
     } finally {
@@ -349,15 +371,27 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                     <div className="sync-status-title">
                       {sync.syncStatus === 'paired'
                         ? lang === 'ru'
-                          ? `В сети: ${sync.connectedClients} устройства (live)`
-                          : `Connected: ${sync.connectedClients} devices (live)`
+                          ? `В сети: ${sync.connectedClients} устройства (${
+                              sync.syncTransport === 'gist' ? 'GitHub Gist · авто' : 'live'
+                            })`
+                          : `Connected: ${sync.connectedClients} devices (${
+                              sync.syncTransport === 'gist' ? 'GitHub Gist · auto' : 'live'
+                            })`
                         : sync.syncStatus === 'online'
-                          ? lang === 'ru'
-                            ? 'Локальный сервер активен'
-                            : 'Local sync server active'
-                          : lang === 'ru'
-                            ? 'Офлайн — изменения сохраняются локально'
-                            : 'Offline — changes saved locally'}
+                          ? sync.syncTransport === 'gist'
+                            ? lang === 'ru'
+                              ? 'Авто-синхронизация GitHub Gist (4 сек · маячок активен)'
+                              : 'GitHub Gist auto-sync active (4s · beacon ready)'
+                            : lang === 'ru'
+                              ? 'Локальный сервер активен'
+                              : 'Local sync server active'
+                          : !isLocalProxy
+                            ? lang === 'ru'
+                              ? 'Облако не подключено — настройте GitHub Gist ниже'
+                              : 'Cloud offline — set up GitHub Gist below'
+                            : lang === 'ru'
+                              ? 'Офлайн — изменения сохраняются локально'
+                              : 'Offline — changes saved locally'}
                     </div>
                     <div className="sync-status-sub">
                       {sync.syncStatus !== 'offline' && (
@@ -390,59 +424,74 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                 </button>
               </div>
 
-              {/* QR Pairing Card */}
-              <div className="qr-pairing-card">
-                {infoError ? (
-                  <p className="custom-pin-tip">{infoError}</p>
-                ) : serverInfo ? (
-                  <div className="qr-pairing-layout">
-                    <div
-                      className="qr-svg-frame"
-                      dangerouslySetInnerHTML={{ __html: serverInfo.qrSvg }}
-                    />
-                    <div className="qr-pairing-info">
-                      <div className="section-label">
-                        {lang === 'ru' ? 'Открыть на телефоне' : 'Open on Phone'}
-                      </div>
-                      <p className="custom-pin-tip">
-                        {lang === 'ru'
-                          ? 'Отсканируйте QR-код камерой телефона в той же Wi-Fi сети — все отметки и заметки синхронизируются мгновенно.'
-                          : 'Scan this QR code on the same Wi-Fi network — all collected markers and notes sync instantly.'}
-                      </p>
-                      <button
-                        type="button"
-                        className="lan-url-copy-btn"
-                        onClick={() => handleCopyUrl(serverInfo.primaryUrl)}
-                      >
-                        <code>{serverInfo.primaryUrl}</code>
-                        {copiedUrl ? (
-                          <Check size={15} color="#10b981" />
-                        ) : (
-                          <Copy size={14} />
-                        )}
-                      </button>
-                      {serverInfo.lanUrls.length > 1 && (
-                        <div className="lan-alt-list">
-                          {serverInfo.lanUrls.slice(1).map((alt) => (
-                            <button
-                              key={alt}
-                              type="button"
-                              className="lan-alt-chip"
-                              onClick={() => handleCopyUrl(alt)}
-                            >
-                              {alt}
-                            </button>
-                          ))}
+              {/* QR Pairing Card (LAN) or Cloud Live Tip (GitHub Pages) */}
+              {isLocalProxy ? (
+                <div className="qr-pairing-card">
+                  {infoError ? (
+                    <p className="custom-pin-tip">{infoError}</p>
+                  ) : serverInfo ? (
+                    <div className="qr-pairing-layout">
+                      <div
+                        className="qr-svg-frame"
+                        dangerouslySetInnerHTML={{ __html: serverInfo.qrSvg }}
+                      />
+                      <div className="qr-pairing-info">
+                        <div className="section-label">
+                          {lang === 'ru' ? 'Открыть на телефоне' : 'Open on Phone'}
                         </div>
-                      )}
+                        <p className="custom-pin-tip">
+                          {lang === 'ru'
+                            ? 'Отсканируйте QR-код камерой телефона в той же Wi-Fi сети — все отметки и заметки синхронизируются мгновенно.'
+                            : 'Scan this QR code on the same Wi-Fi network — all collected markers and notes sync instantly.'}
+                        </p>
+                        <button
+                          type="button"
+                          className="lan-url-copy-btn"
+                          onClick={() => handleCopyUrl(serverInfo.primaryUrl)}
+                        >
+                          <code>{serverInfo.primaryUrl}</code>
+                          {copiedUrl ? (
+                            <Check size={15} color="#10b981" />
+                          ) : (
+                            <Copy size={14} />
+                          )}
+                        </button>
+                        {serverInfo.lanUrls.length > 1 && (
+                          <div className="lan-alt-list">
+                            {serverInfo.lanUrls.slice(1).map((alt) => (
+                              <button
+                                key={alt}
+                                type="button"
+                                className="lan-alt-chip"
+                                onClick={() => handleCopyUrl(alt)}
+                              >
+                                {alt}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
+                  ) : (
+                    <div className="custom-pin-tip">
+                      {lang === 'ru' ? 'Генерация QR-кода...' : 'Generating QR code...'}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="qr-pairing-card cloud-live-card">
+                  <div className="section-label">
+                    {lang === 'ru'
+                      ? 'Облачная авто-синхронизация + маячок (ПК ↔ Телефон)'
+                      : 'Cloud Auto-Sync + Device Beacon (PC ↔ Phone)'}
                   </div>
-                ) : (
-                  <div className="custom-pin-tip">
-                    {lang === 'ru' ? 'Генерация QR-кода...' : 'Generating QR code...'}
-                  </div>
-                )}
-              </div>
+                  <p className="custom-pin-tip">
+                    {lang === 'ru'
+                      ? 'Введите один и тот же GitHub Token и Gist ID на ПК и телефоне — отметки, удаления, заметки и кнопка «Показать точку на другом устройстве» будут синхронизироваться автоматически каждые 4 сек (через ETag/304 без расхода лимита GitHub).'
+                      : 'Enter the same GitHub Token and Gist ID on PC and phone — collected pins, notes, hidden duplicates, and "Send to Phone/PC" beacons sync automatically every 4s (via ETag/304 without burning API quota).'}
+                  </p>
+                </div>
+              )}
 
               {/* PWA Install App Card */}
               {pwa && (
@@ -615,31 +664,89 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                   <div ref={gistBodyRef} className="gist-accordion-body">
                     <p className="custom-pin-tip">
                       {lang === 'ru'
-                        ? 'Необязательно: используйте приватный GitHub Gist с Personal Access Token (право gist), чтобы синхронизировать прогресс без домашнего Wi-Fi.'
-                        : 'Optional: use a private GitHub Gist with a Personal Access Token (gist scope) to sync away from home Wi-Fi.'}
+                        ? 'Используйте приватный GitHub Gist с Personal Access Token (право gist), чтобы включить авто-синхронизацию и отправку точек между ПК и телефоном.'
+                        : 'Use a private GitHub Gist with a Personal Access Token (gist scope) to enable auto-sync and cross-device point beacons.'}
                     </p>
                     <input
                       type="password"
                       className="gist-input"
                       value={gistCfg.token}
                       onChange={(e) => {
-                        const next = { ...gistCfg, token: e.target.value };
+                        const token = e.target.value;
+                        const ready = token.trim().length >= 16 && gistCfg.gistId.trim().length >= 20;
+                        const next: GistSyncConfig = {
+                          ...gistCfg,
+                          token,
+                          enabled: ready ? true : false,
+                        };
                         setGistCfg(next);
-                        saveGistConfig(next);
+                        saveGistConfig(next, !ready);
                       }}
                       placeholder="ghp_... (Personal Access Token)"
                     />
-                    <input
-                      type="text"
-                      className="gist-input"
-                      value={gistCfg.gistId}
-                      onChange={(e) => {
-                        const next = { ...gistCfg, gistId: e.target.value };
-                        setGistCfg(next);
-                        saveGistConfig(next);
-                      }}
-                      placeholder="Gist ID (оставьте пустым чтобы создать)"
-                    />
+                    <div className="gist-id-row">
+                      <input
+                        type="text"
+                        className="gist-input"
+                        value={gistCfg.gistId}
+                        onChange={(e) => {
+                          const gistId = e.target.value;
+                          const ready = gistCfg.token.trim().length >= 16 && gistId.trim().length >= 20;
+                          const next: GistSyncConfig = {
+                            ...gistCfg,
+                            gistId,
+                            enabled: ready ? true : false,
+                          };
+                          setGistCfg(next);
+                          saveGistConfig(next, !ready);
+                        }}
+                        placeholder="Gist ID (оставьте пустым чтобы создать)"
+                      />
+                      {gistCfg.gistId.trim() && (
+                        <button
+                          type="button"
+                          className="btn-icon-subtle"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(gistCfg.gistId.trim());
+                            setCopiedGistId(true);
+                            setTimeout(() => setCopiedGistId(false), 1600);
+                          }}
+                          title={lang === 'ru' ? 'Копировать Gist ID' : 'Copy Gist ID'}
+                        >
+                          {copiedGistId ? (
+                            <Check size={15} color="#10b981" />
+                          ) : (
+                            <Copy size={15} />
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    {!isLocalProxy && (
+                      <label className="gist-autosync-toggle">
+                        <input
+                          type="checkbox"
+                          checked={gistCfg.autoSync !== false}
+                          onChange={(e) => {
+                            const next: GistSyncConfig = {
+                              ...gistCfg,
+                              autoSync: e.target.checked,
+                              enabled: Boolean(
+                                gistCfg.token.trim() && gistCfg.gistId.trim(),
+                              ),
+                            };
+                            setGistCfg(next);
+                            saveGistConfig(next);
+                          }}
+                        />
+                        <span>
+                          {lang === 'ru'
+                            ? 'Авто-синхронизация и маячок (проверка каждые 4 сек)'
+                            : 'Auto-sync & live beacon (poll every 4s)'}
+                        </span>
+                      </label>
+                    )}
+
                     <div className="backup-btns-row">
                       <button
                         type="button"
@@ -660,7 +767,15 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                         <span>{lang === 'ru' ? 'Синхр. сейчас' : 'Sync Now'}</span>
                       </button>
                     </div>
-                    {gistStatus && <div className="backup-status-msg">{gistStatus}</div>}
+                    {(gistStatus || sync.gistError) && (
+                      <div
+                        className={`backup-status-msg ${
+                          sync.gistError && !gistStatus ? 'is-error' : ''
+                        }`}
+                      >
+                        {gistStatus || sync.gistError}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

@@ -50,8 +50,20 @@ export interface BeaconPayload {
   sentAt: number;
 }
 
+export interface GistPresenceEntry {
+  id: string;
+  device: 'pc' | 'mobile';
+  lastSeen: number;
+}
+
+export interface GistLiveState {
+  presence: Record<string, GistPresenceEntry>;
+  beacon?: BeaconPayload | null;
+}
+
 export interface GistSyncConfig {
   enabled: boolean;
+  autoSync?: boolean;
   token: string;
   gistId: string;
   lastSyncAt?: number;

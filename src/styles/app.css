@@ -5484,3 +5484,44 @@ button {
   background: rgba(148, 163, 184, 0.18);
   color: #cbd5e1;
 }
+
+/* Cloud Auto-Gist Sync Controls */
+.cloud-live-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gist-id-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gist-id-row .gist-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.gist-autosync-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 2px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.gist-autosync-toggle input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-cyan);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.backup-status-msg.is-error {
+  color: #fca5a5;
+}

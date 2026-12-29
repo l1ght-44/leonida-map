@@ -10,16 +10,35 @@ import { CustomPin, Lang, MapPoint } from '../types/map';
 import {
   BeaconPayload,
   ConnectedDevice,
+  GistLiveState,
+  GistSyncConfig,
   ProfileSummary,
   SyncProfileData,
 } from '../types/sync';
+import {
+  fetchGistConditional,
+  GIST_CONFIG_EVENT,
+  GIST_LIVE_FILENAME,
+  GIST_PROFILE_FILENAME,
+  GistHttpError,
+  isGistConfigured,
+  loadGistConfig,
+  patchGistFiles,
+  saveGistConfig,
+} from './gistSync';
 import { loadCollectedSet, loadCustomPins, loadPointNotes } from './storage';
 
 const STORAGE_KEYS = {
   PROFILES: 'leonida_crdt_profiles_v1',
   ACTIVE_PROFILE: 'leonida_active_profile_v1',
   CLIENT_ID: 'leonida_client_id_v1',
+  LAST_BEACON_ID: 'leonida_last_beacon_id_v1',
 };
+
+const GIST_POLL_INTERVAL_MS = 4000;
+const GIST_HEARTBEAT_INTERVAL_MS = 45000;
+const GIST_PRESENCE_TTL_MS = 120000;
+const GIST_BEACON_MAX_AGE_MS = 120000;
 
 function getOrCreateClientId(): string {
   try {
@@ -95,6 +114,7 @@ function saveActiveProfileId(id: string): void {
 }
 
 export type SyncStatus = 'paired' | 'online' | 'offline';
+export type SyncTransport = 'local' | 'gist' | 'offline';
 
 export interface LeonidaSyncApi {
   clientId: string;
@@ -108,6 +128,8 @@ export interface LeonidaSyncApi {
   profilesMap: Record<string, SyncProfileData>;
   profilesList: ProfileSummary[];
   syncStatus: SyncStatus;
+  syncTransport: SyncTransport;
+  gistError: string | null;
   connectedClients: number;
   connectedDevices: ConnectedDevice[];
   lastSyncedAt: number | null;
@@ -149,6 +171,9 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
   });
   const [serverSummaries, setServerSummaries] = useState<ProfileSummary[] | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
+  const [gistConfig, setGistConfig] = useState<GistSyncConfig>(() => loadGistConfig());
+  const [gistConnected, setGistConnected] = useState(false);
+  const [gistError, setGistError] = useState<string | null>(null);
   const [connectedDevices, setConnectedDevices] = useState<ConnectedDevice[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [incomingBeacon, setIncomingBeacon] = useState<BeaconPayload | null>(null);
@@ -159,10 +184,52 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
   const activeIdRef = useRef(activeProfileId);
   activeIdRef.current = activeProfileId;
 
+  const gistConfigRef = useRef(gistConfig);
+  gistConfigRef.current = gistConfig;
+
+  const gistEtagRef = useRef<string | null>(null);
+  const gistLiveRef = useRef<GistLiveState>({ presence: {}, beacon: null });
+  const gistPollInFlightRef = useRef(false);
+  const gistPushInFlightRef = useRef(false);
+  const gistPushQueuedRef = useRef<string | null>(null);
+  const gistAuthFailedRef = useRef(false);
+  const lastSeenBeaconIdRef = useRef<string | null>(
+    (() => {
+      try {
+        return sessionStorage.getItem(STORAGE_KEYS.LAST_BEACON_ID);
+      } catch {
+        return null;
+      }
+    })(),
+  );
+
   const clockOffsetRef = useRef(0);
   const lastStampRef = useRef(0);
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirtyProfileRef = useRef<string | null>(null);
+
+  const gistAutoEnabled =
+    !isLocalProxy &&
+    isGistConfigured(gistConfig) &&
+    gistConfig.enabled &&
+    gistConfig.autoSync !== false;
+
+  // Listen to Gist config updates from ProgressModal or another tab
+  useEffect(() => {
+    const reload = () => {
+      const next = loadGistConfig();
+      gistAuthFailedRef.current = false;
+      gistEtagRef.current = null;
+      setGistError(null);
+      setGistConfig(next);
+    };
+    window.addEventListener(GIST_CONFIG_EVENT, reload);
+    window.addEventListener('storage', reload);
+    return () => {
+      window.removeEventListener(GIST_CONFIG_EVENT, reload);
+      window.removeEventListener('storage', reload);
+    };
+  }, []);
 
   const stampedNow = useCallback(() => {
     const raw = Math.round(Date.now() + clockOffsetRef.current);
@@ -207,9 +274,285 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     });
   }, [profilesMap, serverSummaries]);
 
+  const applyGistLiveState = useCallback(
+    (live: GistLiveState | null) => {
+      const now = Date.now();
+      const myId = clientIdRef.current;
+      const mergedPresence = { ...(live?.presence || {}) };
+      const activeList: ConnectedDevice[] = [];
+      let selfIncluded = false;
+
+      for (const entry of Object.values(mergedPresence)) {
+        if (!entry || typeof entry.lastSeen !== 'number') continue;
+        if (now - entry.lastSeen <= GIST_PRESENCE_TTL_MS) {
+          activeList.push({ id: entry.id, device: entry.device });
+          if (entry.id === myId) selfIncluded = true;
+        }
+      }
+      if (!selfIncluded) {
+        activeList.push({ id: myId, device: deviceType });
+      }
+      setConnectedDevices(activeList);
+
+      if (live) {
+        gistLiveRef.current = {
+          presence: mergedPresence,
+          beacon: live.beacon ?? null,
+        };
+      }
+
+      const beacon = live?.beacon;
+      if (
+        beacon &&
+        beacon.id &&
+        beacon.senderId !== myId &&
+        beacon.id !== lastSeenBeaconIdRef.current &&
+        Math.abs(now - beacon.sentAt) <= GIST_BEACON_MAX_AGE_MS
+      ) {
+        lastSeenBeaconIdRef.current = beacon.id;
+        try {
+          sessionStorage.setItem(STORAGE_KEYS.LAST_BEACON_ID, beacon.id);
+        } catch {
+          // ignore
+        }
+        setIncomingBeacon(beacon);
+      }
+    },
+    [deviceType],
+  );
+
+  const buildNextGistLive = useCallback(
+    (overrideBeacon?: BeaconPayload | null): GistLiveState => {
+      const now = Date.now();
+      const myId = clientIdRef.current;
+      const nextPresence: GistLiveState['presence'] = {};
+      for (const [k, entry] of Object.entries(gistLiveRef.current.presence || {})) {
+        if (entry && now - entry.lastSeen <= GIST_PRESENCE_TTL_MS * 1.5) {
+          nextPresence[k] = entry;
+        }
+      }
+      nextPresence[myId] = {
+        id: myId,
+        device: deviceType,
+        lastSeen: now,
+      };
+
+      const existingBeacon = gistLiveRef.current.beacon ?? null;
+      const nextBeacon =
+        overrideBeacon !== undefined
+          ? overrideBeacon
+          : existingBeacon && Math.abs(now - existingBeacon.sentAt) <= GIST_BEACON_MAX_AGE_MS
+            ? existingBeacon
+            : null;
+
+      return {
+        presence: nextPresence,
+        beacon: nextBeacon,
+      };
+    },
+    [deviceType],
+  );
+
+  const pushGistPresence = useCallback(
+    async (overrideBeacon?: BeaconPayload | null): Promise<boolean> => {
+      const cfg = gistConfigRef.current;
+      if (isLocalProxy || !isGistConfigured(cfg) || !cfg.enabled || gistAuthFailedRef.current) {
+        return false;
+      }
+      try {
+        const nextLive = buildNextGistLive(overrideBeacon);
+        const res = await patchGistFiles(cfg.token, cfg.gistId, {
+          [GIST_LIVE_FILENAME]: JSON.stringify(nextLive),
+        });
+        if (res.etag) gistEtagRef.current = res.etag;
+        gistLiveRef.current = nextLive;
+        applyGistLiveState(nextLive);
+        setGistConnected(true);
+        setGistError(null);
+        return true;
+      } catch (err) {
+        const gErr = err as GistHttpError;
+        if (gErr?.status === 401 || gErr?.status === 404) {
+          gistAuthFailedRef.current = true;
+          setGistConnected(false);
+          setGistError(gErr.message);
+        }
+        return false;
+      }
+    },
+    [applyGistLiveState, buildNextGistLive],
+  );
+
+  const pushProfileToGist = useCallback(
+    async (profileId: string) => {
+      const cfg = gistConfigRef.current;
+      if (isLocalProxy || !isGistConfigured(cfg) || !cfg.enabled || gistAuthFailedRef.current) {
+        return;
+      }
+      if (gistPushInFlightRef.current) {
+        gistPushQueuedRef.current = profileId;
+        return;
+      }
+
+      gistPushInFlightRef.current = true;
+      dirtyProfileRef.current = null;
+
+      try {
+        let localProfile = profilesRef.current[profileId];
+        if (!localProfile) return;
+
+        // Conditional pre-check: 304 Not Modified costs 0 GitHub rate limit
+        const check = await fetchGistConditional(cfg.token, cfg.gistId, gistEtagRef.current);
+        if (check.etag) gistEtagRef.current = check.etag;
+
+        if (!check.notModified) {
+          if (check.liveState) applyGistLiveState(check.liveState);
+          if (check.profile) {
+            const targetId = check.profile.id || profileId;
+            if (targetId === profileId) {
+              const merged = mergeProfiles(localProfile, check.profile);
+              if (merged.changed) {
+                localProfile = merged.profile;
+                setProfilesMap((prev) => {
+                  const next = { ...prev, [profileId]: merged.profile };
+                  profilesRef.current = next;
+                  saveLocalProfiles(next);
+                  return next;
+                });
+              }
+            }
+          }
+        }
+
+        const nextLive = buildNextGistLive();
+        const patched = await patchGistFiles(cfg.token, cfg.gistId, {
+          [GIST_PROFILE_FILENAME]: JSON.stringify(localProfile),
+          [GIST_LIVE_FILENAME]: JSON.stringify(nextLive),
+        });
+        if (patched.etag) gistEtagRef.current = patched.etag;
+        gistLiveRef.current = nextLive;
+        applyGistLiveState(nextLive);
+
+        const now = Date.now();
+        setLastSyncedAt(now);
+        setGistConnected(true);
+        setGistError(null);
+        saveGistConfig({ ...cfg, lastSyncAt: now }, true);
+      } catch (err) {
+        const gErr = err as GistHttpError;
+        if (gErr?.status === 401 || gErr?.status === 404) {
+          gistAuthFailedRef.current = true;
+          setGistConnected(false);
+          setGistError(gErr.message);
+        }
+      } finally {
+        gistPushInFlightRef.current = false;
+        const queued = gistPushQueuedRef.current;
+        if (queued) {
+          gistPushQueuedRef.current = null;
+          void pushProfileToGist(queued);
+        }
+      }
+    },
+    [applyGistLiveState, buildNextGistLive],
+  );
+
+  const pollGistOnce = useCallback(
+    async (forceFull = false) => {
+      const cfg = gistConfigRef.current;
+      if (
+        isLocalProxy ||
+        !isGistConfigured(cfg) ||
+        !cfg.enabled ||
+        gistAuthFailedRef.current ||
+        gistPollInFlightRef.current
+      ) {
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setGistConnected(false);
+        return;
+      }
+
+      gistPollInFlightRef.current = true;
+      try {
+        const res = await fetchGistConditional(
+          cfg.token,
+          cfg.gistId,
+          forceFull ? null : gistEtagRef.current,
+        );
+        if (res.etag) gistEtagRef.current = res.etag;
+        setGistConnected(true);
+        setGistError(null);
+
+        if (res.notModified) {
+          // Still refresh active device pruning against current wall clock
+          applyGistLiveState(gistLiveRef.current);
+          return;
+        }
+
+        if (res.liveState) {
+          applyGistLiveState(res.liveState);
+        } else {
+          applyGistLiveState(gistLiveRef.current);
+        }
+
+        let remoteNeedsLocal = false;
+        const pid = activeIdRef.current;
+        const local =
+          profilesRef.current[pid] ||
+          createEmptyProfile(pid, res.profile?.name || 'Основной', 0);
+
+        if (res.profile) {
+          const remoteId = res.profile.id || pid;
+          const targetLocal =
+            profilesRef.current[remoteId] ||
+            createEmptyProfile(remoteId, res.profile.name || 'Основной', 0);
+          const localMerged = mergeProfiles(targetLocal, res.profile);
+          if (localMerged.changed) {
+            setProfilesMap((prev) => {
+              const next = { ...prev, [remoteId]: localMerged.profile };
+              profilesRef.current = next;
+              saveLocalProfiles(next);
+              return next;
+            });
+          }
+          if (remoteId === pid) {
+            remoteNeedsLocal = mergeProfiles(res.profile, local).changed;
+          }
+        } else {
+          remoteNeedsLocal = true;
+        }
+
+        const now = Date.now();
+        setLastSyncedAt(now);
+        saveGistConfig({ ...cfg, lastSyncAt: now }, true);
+
+        if (remoteNeedsLocal || forceFull) {
+          await pushProfileToGist(pid);
+        }
+      } catch (err) {
+        const gErr = err as GistHttpError;
+        if (gErr?.status === 401 || gErr?.status === 404) {
+          gistAuthFailedRef.current = true;
+          setGistConnected(false);
+          setGistError(gErr.message);
+        } else if (gErr?.status === 403 || gErr?.status === 429) {
+          setGistError(gErr.message);
+        }
+      } finally {
+        gistPollInFlightRef.current = false;
+      }
+    },
+    [applyGistLiveState, pushProfileToGist],
+  );
+
   const pushProfileImmediate = useCallback(
     async (profileId: string) => {
-      if (!isLocalProxy) return;
+      if (!isLocalProxy) {
+        await pushProfileToGist(profileId);
+        return;
+      }
       const profile = profilesRef.current[profileId];
       if (!profile) return;
       dirtyProfileRef.current = null;
@@ -244,17 +587,18 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
         // Offline — localStorage retains mutations until reconnect
       }
     },
-    [updateClockOffset],
+    [pushProfileToGist, updateClockOffset],
   );
 
   const schedulePush = useCallback(
     (profileId: string) => {
       dirtyProfileRef.current = profileId;
       if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+      const delayMs = isLocalProxy ? 180 : 650;
       pushTimerRef.current = setTimeout(() => {
         pushTimerRef.current = null;
         void pushProfileImmediate(profileId);
-      }, 180);
+      }, delayMs);
     },
     [pushProfileImmediate],
   );
@@ -435,6 +779,67 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
       window.removeEventListener('online', onOnline);
     };
   }, [deviceType, pullAndReconcile, pushProfileImmediate, updateClockOffset]);
+
+  // Live Auto-Gist polling (ETag / 304 Not Modified) + presence heartbeat on GitHub Pages
+  useEffect(() => {
+    if (!gistAutoEnabled) {
+      if (!isLocalProxy) {
+        setGistConnected(false);
+        setConnectedDevices([]);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+    const bootstrap = async () => {
+      await pollGistOnce(true);
+      if (!cancelled && !gistAuthFailedRef.current) {
+        await pushGistPresence();
+      }
+    };
+    void bootstrap();
+
+    pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void pollGistOnce(false);
+      }
+    }, GIST_POLL_INTERVAL_MS);
+
+    heartbeatTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void pushGistPresence();
+      }
+    }, GIST_HEARTBEAT_INTERVAL_MS);
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void pollGistOnce(false);
+        void pushGistPresence();
+      } else if (dirtyProfileRef.current) {
+        void pushProfileToGist(dirtyProfileRef.current);
+      }
+    };
+
+    const onOnline = () => {
+      gistAuthFailedRef.current = false;
+      void pollGistOnce(false);
+      void pushGistPresence();
+    };
+
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+
+    return () => {
+      cancelled = true;
+      if (pollTimer) clearInterval(pollTimer);
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [gistAutoEnabled, pollGistOnce, pushGistPresence, pushProfileToGist]);
 
   // Mutate active profile helper
   const mutateActive = useCallback(
@@ -739,35 +1144,66 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
 
   const sendPointBeacon = useCallback(
     async (pt: MapPoint, lang: Lang): Promise<number> => {
-      try {
-        const res = await fetch('/api/sync/beacon', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            senderId: clientIdRef.current,
-            senderDevice: deviceType,
-            pointUid: pt.uid,
-            title: lang === 'ru' ? pt.titleRu : pt.titleEn,
-            lat: pt.lat,
-            lng: pt.lng,
-          }),
-        });
-        if (!res.ok) return 0;
-        const data = await res.json();
-        return Number(data.delivered || 0);
-      } catch {
-        return 0;
+      const title = lang === 'ru' ? pt.titleRu : pt.titleEn;
+
+      if (isLocalProxy) {
+        try {
+          const res = await fetch('/api/sync/beacon', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              senderId: clientIdRef.current,
+              senderDevice: deviceType,
+              pointUid: pt.uid,
+              title,
+              lat: pt.lat,
+              lng: pt.lng,
+            }),
+          });
+          if (!res.ok) return 0;
+          const data = await res.json();
+          return Number(data.delivered || 0);
+        } catch {
+          return 0;
+        }
       }
+
+      // Cloud GitHub Gist live beacon
+      const beacon: BeaconPayload = {
+        id: `b_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        senderId: clientIdRef.current,
+        senderDevice: deviceType,
+        pointUid: pt.uid,
+        title,
+        lat: pt.lat,
+        lng: pt.lng,
+        sentAt: Date.now(),
+      };
+      const ok = await pushGistPresence(beacon);
+      return ok ? Math.max(1, connectedDevices.length - 1) : 0;
     },
-    [deviceType],
+    [connectedDevices.length, deviceType, pushGistPresence],
   );
 
   const forceSyncNow = useCallback(async () => {
-    await pullAndReconcile(activeIdRef.current);
-  }, [pullAndReconcile]);
+    if (isLocalProxy) {
+      await pullAndReconcile(activeIdRef.current);
+      return;
+    }
+    gistAuthFailedRef.current = false;
+    await pollGistOnce(true);
+  }, [pollGistOnce, pullAndReconcile]);
 
   const connectedClients = connectedDevices.length;
-  const syncStatus: SyncStatus = !sseConnected
+  const isConnected = isLocalProxy ? sseConnected : gistConnected;
+  const syncTransport: SyncTransport = isLocalProxy
+    ? sseConnected
+      ? 'local'
+      : 'offline'
+    : gistConnected
+      ? 'gist'
+      : 'offline';
+  const syncStatus: SyncStatus = !isConnected
     ? 'offline'
     : connectedClients >= 2
       ? 'paired'
@@ -785,6 +1221,8 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     profilesMap,
     profilesList,
     syncStatus,
+    syncTransport,
+    gistError,
     connectedClients,
     connectedDevices,
     lastSyncedAt,
