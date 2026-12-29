@@ -18,13 +18,15 @@ import {
 import {
   fetchGistConditional,
   GIST_CONFIG_EVENT,
+  GIST_KEY,
   GIST_LIVE_FILENAME,
   GIST_PROFILE_FILENAME,
   GistHttpError,
   isGistConfigured,
   loadGistConfig,
+  normalizeGistId,
   patchGistFiles,
-  saveGistConfig,
+  saveGistLastSyncAt,
 } from './gistSync';
 import { loadCollectedSet, loadCustomPins, loadPointNotes } from './storage';
 
@@ -131,6 +133,7 @@ export interface LeonidaSyncApi {
   syncStatus: SyncStatus;
   syncTransport: SyncTransport;
   gistError: string | null;
+  gistRateRemaining: number | null;
   connectedClients: number;
   connectedDevices: ConnectedDevice[];
   lastSyncedAt: number | null;
@@ -176,6 +179,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
   const [gistConfig, setGistConfig] = useState<GistSyncConfig>(() => loadGistConfig());
   const [gistConnected, setGistConnected] = useState(false);
   const [gistError, setGistError] = useState<string | null>(null);
+  const [gistRateRemaining, setGistRateRemaining] = useState<number | null>(null);
   const [connectedDevices, setConnectedDevices] = useState<ConnectedDevice[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [incomingBeacon, setIncomingBeacon] = useState<BeaconPayload | null>(null);
@@ -219,9 +223,21 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     gistConfig.autoSync !== false;
 
   // Listen to Gist config updates from ProgressModal or another tab
+  // Only react when token, gistId, enabled, or autoSync actually changed (never on lastSyncAt!)
   useEffect(() => {
-    const reload = () => {
+    const reload = (ev?: Event) => {
+      if (ev instanceof StorageEvent && ev.key && ev.key !== GIST_KEY) {
+        return;
+      }
+      const prev = gistConfigRef.current;
       const next = loadGistConfig();
+      const changed =
+        prev.token.trim() !== next.token.trim() ||
+        normalizeGistId(prev.gistId) !== normalizeGistId(next.gistId) ||
+        Boolean(prev.enabled) !== Boolean(next.enabled) ||
+        (prev.autoSync !== false) !== (next.autoSync !== false);
+      if (!changed) return;
+
       gistAuthFailedRef.current = false;
       gistBackoffUntilRef.current = 0;
       gistEtagRef.current = null;
@@ -400,7 +416,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
           [GIST_LIVE_FILENAME]: JSON.stringify(nextLive),
         });
         gistLastPresencePushRef.current = Date.now();
-        // Reset ETag to null only if PATCH returned none so next GET refreshes cleanly
+        if (res.rateRemaining !== null) setGistRateRemaining(res.rateRemaining);
         gistEtagRef.current = res.etag || null;
         gistLiveRef.current = nextLive;
         applyGistLiveState(nextLive);
@@ -439,6 +455,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
         // Conditional pre-check: 304 Not Modified costs 0 GitHub rate limit
         const check = await fetchGistConditional(cfg.token, cfg.gistId, gistEtagRef.current);
         if (check.etag) gistEtagRef.current = check.etag;
+        if (check.rateRemaining !== null) setGistRateRemaining(check.rateRemaining);
 
         if (!check.notModified) {
           if (check.liveState) applyGistLiveState(check.liveState);
@@ -465,6 +482,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
           [GIST_LIVE_FILENAME]: JSON.stringify(nextLive),
         });
         gistLastPresencePushRef.current = Date.now();
+        if (patched.rateRemaining !== null) setGistRateRemaining(patched.rateRemaining);
         gistEtagRef.current = patched.etag || null;
         gistLiveRef.current = nextLive;
         applyGistLiveState(nextLive);
@@ -473,7 +491,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
         setLastSyncedAt(now);
         setGistConnected(true);
         setGistError(null);
-        saveGistConfig({ ...cfg, lastSyncAt: now }, true);
+        saveGistLastSyncAt(now);
         return true;
       } catch (err) {
         handleGistError(err);
@@ -518,6 +536,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
           forceFull ? null : gistEtagRef.current,
         );
         if (res.etag) gistEtagRef.current = res.etag;
+        if (res.rateRemaining !== null) setGistRateRemaining(res.rateRemaining);
         setGistConnected(true);
         if (Date.now() >= gistBackoffUntilRef.current) {
           setGistError(null);
@@ -564,7 +583,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
 
         const now = Date.now();
         setLastSyncedAt(now);
-        saveGistConfig({ ...cfg, lastSyncAt: now }, true);
+        saveGistLastSyncAt(now);
 
         if (remoteNeedsLocal) {
           return await pushProfileToGist(pid);
@@ -1275,6 +1294,7 @@ export function useLeonidaSync(isMobile: boolean): LeonidaSyncApi {
     syncStatus,
     syncTransport,
     gistError,
+    gistRateRemaining,
     connectedClients,
     connectedDevices,
     lastSyncedAt,

@@ -1,7 +1,8 @@
 import { mergeProfiles } from '../shared/crdt';
 import { GistLiveState, GistSyncConfig, SyncProfileData } from '../types/sync';
 
-const GIST_KEY = 'leonida_gist_config_v1';
+export const GIST_KEY = 'leonida_gist_config_v1';
+const GIST_LAST_SYNC_KEY = 'leonida_gist_last_sync_v1';
 export const GIST_PROFILE_FILENAME = 'leonida-sync.json';
 export const GIST_LIVE_FILENAME = 'leonida-live.json';
 export const GIST_CONFIG_EVENT = 'leonida-gist-config-changed';
@@ -142,6 +143,8 @@ export function normalizeGistId(input: string): string {
 export function loadGistConfig(): GistSyncConfig {
   try {
     const raw = localStorage.getItem(GIST_KEY);
+    const lastRaw = localStorage.getItem(GIST_LAST_SYNC_KEY);
+    const lastSyncAt = lastRaw && Number.isFinite(Number(lastRaw)) ? Number(lastRaw) : undefined;
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
@@ -150,6 +153,7 @@ export function loadGistConfig(): GistSyncConfig {
         token: '',
         gistId: '',
         ...parsed,
+        lastSyncAt: lastSyncAt ?? parsed.lastSyncAt,
       };
     }
   } catch {
@@ -158,9 +162,22 @@ export function loadGistConfig(): GistSyncConfig {
   return { enabled: false, autoSync: true, token: '', gistId: '' };
 }
 
+export function saveGistLastSyncAt(ts: number): void {
+  try {
+    localStorage.setItem(GIST_LAST_SYNC_KEY, String(ts));
+  } catch {
+    // ignore
+  }
+}
+
 export function saveGistConfig(cfg: GistSyncConfig, silent = false): void {
   try {
-    localStorage.setItem(GIST_KEY, JSON.stringify(cfg));
+    // Never store volatile lastSyncAt inside GIST_KEY to prevent cross-tab storage event loops
+    const { lastSyncAt, ...persisted } = cfg;
+    localStorage.setItem(GIST_KEY, JSON.stringify(persisted));
+    if (typeof lastSyncAt === 'number') {
+      saveGistLastSyncAt(lastSyncAt);
+    }
     if (!silent && typeof window !== 'undefined') {
       window.dispatchEvent(new Event(GIST_CONFIG_EVENT));
     }

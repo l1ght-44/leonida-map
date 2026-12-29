@@ -768,6 +768,14 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                       </label>
                     )}
 
+                    {!isLocalProxy && sync.gistRateRemaining !== null && (
+                      <div className="custom-pin-tip" style={{ marginTop: 2 }}>
+                        {lang === 'ru'
+                          ? `Остаток лимита GitHub API: ${sync.gistRateRemaining} / 5000 (ответы 304 не тратят лимит)`
+                          : `GitHub API quota remaining: ${sync.gistRateRemaining} / 5000 (304 responses cost 0)`}
+                      </div>
+                    )}
+
                     <div className="backup-btns-row">
                       <button
                         type="button"
