@@ -14,6 +14,8 @@ export interface PersistedSettings {
   hideCollected: boolean;
   showRegions: boolean;
   mobileTopOffset: number;
+  topMenuHidden?: boolean;
+  sideMenuHidden?: boolean;
   mobileTopHidden?: boolean;
   mobileSideHidden?: boolean;
 }

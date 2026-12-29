@@ -45,6 +45,13 @@ export interface RawMapData {
   markers: RawMarkerTuple[];
 }
 
+export interface ExtraMarkersData {
+  version: string;
+  newGroups: RawGroup[];
+  appendCategories: { groupId: number; category: RawCategory }[];
+  markers: RawMarkerTuple[];
+}
+
 export interface RawVehicle {
   id: string;
   pin?: string;

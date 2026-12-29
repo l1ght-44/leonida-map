@@ -4699,6 +4699,12 @@ button {
   color: var(--text-secondary);
 }
 
+.hud-collapse-top-btn:hover {
+  border-color: var(--accent-cyan);
+  color: #ffffff;
+  background: var(--bg-surface-hover);
+}
+
 .hud-collapse-top-btn:active {
   transform: scale(0.94);
   color: #ffffff;
@@ -4729,8 +4735,29 @@ button {
   color: var(--text-primary);
 }
 
+.mobile-top-reveal-pill:hover {
+  border-color: var(--accent-cyan);
+  color: #ffffff;
+  background: var(--bg-surface-hover);
+}
+
 .mobile-top-reveal-pill:active {
   transform: scale(0.95);
+}
+
+@media (min-width: 960px) {
+  .leonida-app-shell.top-collapsed .desktop-inspector {
+    top: 60px;
+    max-height: calc(100dvh - 80px);
+  }
+
+  .leonida-app-shell.top-collapsed .filter-panel.desktop {
+    top: 60px;
+  }
+
+  .leonida-app-shell.top-collapsed .beacon-toast {
+    top: calc(58px + var(--safe-top));
+  }
 }
 
 .fab-btn.side-toggle-btn {

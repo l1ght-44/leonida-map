@@ -55,7 +55,12 @@ import {
   ScaleOverlayState,
 } from './types/map';
 import { customPinToMapPoint, loadLeonidaDataset } from './utils/dataLoader';
-import { applyPresetToFilter, createInitialFilterState, PRESETS } from './utils/presets';
+import {
+  applyPresetToFilter,
+  createInitialFilterState,
+  formatPresetLabel,
+  PRESETS,
+} from './utils/presets';
 import { loadSettings, saveSettings } from './utils/storage';
 import { useLeonidaSync } from './utils/syncClient';
 import { buildOptimalRoute } from './utils/tsp';
@@ -138,11 +143,11 @@ export const App: React.FC = () => {
   const [mobileTopOffset, setMobileTopOffset] = useState<number>(
     initialSettings.mobileTopOffset ?? 38,
   );
-  const [mobileTopHidden, setMobileTopHidden] = useState<boolean>(
-    Boolean(initialSettings.mobileTopHidden),
+  const [topMenuHidden, setTopMenuHidden] = useState<boolean>(
+    Boolean(initialSettings.topMenuHidden ?? initialSettings.mobileTopHidden),
   );
-  const [mobileSideHidden, setMobileSideHidden] = useState<boolean>(
-    Boolean(initialSettings.mobileSideHidden),
+  const [sideMenuHidden, setSideMenuHidden] = useState<boolean>(
+    Boolean(initialSettings.sideMenuHidden ?? initialSettings.mobileSideHidden),
   );
   const [uiZoom, setUiZoom] = useState<number>(initialHash.uiZoom ?? 12);
   const [activeTab, setActiveTab] = useState<AppTab>(initialHash.tab ?? 'map');
@@ -268,8 +273,10 @@ export const App: React.FC = () => {
       hideCollected: filters.hideCollected,
       showRegions: filters.showRegions,
       mobileTopOffset,
-      mobileTopHidden,
-      mobileSideHidden,
+      topMenuHidden,
+      sideMenuHidden,
+      mobileTopHidden: topMenuHidden,
+      mobileSideHidden: sideMenuHidden,
     });
   }, [
     lang,
@@ -278,8 +285,8 @@ export const App: React.FC = () => {
     filters.hideCollected,
     filters.showRegions,
     mobileTopOffset,
-    mobileTopHidden,
-    mobileSideHidden,
+    topMenuHidden,
+    sideMenuHidden,
   ]);
 
   // Keyboard shortcut Ctrl+K / Cmd+K for search
@@ -626,7 +633,7 @@ export const App: React.FC = () => {
       <div className="app-loading-screen">
         <div className="loader-spinner" />
         <div className="loader-brand">LEONIDA // GTA VI</div>
-        <div className="loader-sub">Загрузка 6 131 меток и слоёв карты...</div>
+        <div className="loader-sub">Загрузка меток и слоёв карты Леониды...</div>
       </div>
     );
   }
@@ -645,7 +652,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`leonida-app-shell ${isMobile && activeTab === 'map' && mobileTopHidden ? 'top-collapsed' : ''} ${pwa.isStandalone ? 'is-standalone' : ''}`}
+      className={`leonida-app-shell ${activeTab === 'map' && topMenuHidden ? 'top-collapsed' : ''} ${pwa.isStandalone ? 'is-standalone' : ''}`}
       style={{ '--custom-camera-offset': `${mobileTopOffset}px` } as React.CSSProperties}
     >
       {/* Mobile Camera Cutout Dark Vignette */}
@@ -731,133 +738,162 @@ export const App: React.FC = () => {
       {/* Full-Width Desktop Command Bar / Mobile Safe-Area Top HUD */}
       <div className="top-hud-container ui-overlay">
         {!isMobile ? (
-          <header className="top-hud-bar desktop-command-bar">
-            {/* Left: 5-Tab Desktop Navigation */}
-            <nav className="desktop-nav-dock" aria-label="Main sections">
-              {navItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`desktop-nav-btn ${activeTab === item.id ? 'active' : ''}`}
-                  onClick={() => setActiveTab(item.id)}
-                >
-                  {item.icon}
-                  <span>{lang === 'ru' ? item.ru : item.en}</span>
-                </button>
-              ))}
-            </nav>
+          activeTab === 'map' && topMenuHidden ? (
+            <div className="mobile-top-reveal-row desktop-top-reveal-row">
+              <button
+                type="button"
+                className="mobile-top-reveal-pill"
+                onClick={() => setTopMenuHidden(false)}
+                aria-label={lang === 'ru' ? 'Показать верхнее меню' : 'Show top menu'}
+                title={lang === 'ru' ? 'Показать верхнее меню' : 'Show top menu'}
+              >
+                <ChevronDown size={17} />
+                <span>{lang === 'ru' ? 'Меню' : 'Menu'}</span>
+                <span className="hud-count-badge">{visiblePoints.length}</span>
+                <span className={`sync-dot status-${sync.syncStatus}`} />
+              </button>
+            </div>
+          ) : (
+            <header className="top-hud-bar desktop-command-bar">
+              {/* Left: 6-Tab Desktop Navigation */}
+              <nav className="desktop-nav-dock" aria-label="Main sections">
+                {navItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`desktop-nav-btn ${activeTab === item.id ? 'active' : ''}`}
+                    onClick={() => setActiveTab(item.id)}
+                  >
+                    {item.icon}
+                    <span>{lang === 'ru' ? item.ru : item.en}</span>
+                  </button>
+                ))}
+              </nav>
 
-            {/* Center: Map Filters + Wide Search (on Map tab) */}
-            {activeTab === 'map' && (
-              <div className="desktop-cmd-center">
-                <button
-                  type="button"
-                  className={`hud-btn-filters ${filterOpen ? 'active' : ''}`}
-                  onClick={() => setFilterOpen((v) => !v)}
-                  aria-label={lang === 'ru' ? 'Фильтры' : 'Filters'}
-                >
-                  <SlidersHorizontal size={18} />
-                  <span>{lang === 'ru' ? 'Фильтры' : 'Filters'}</span>
-                  <span className="hud-count-badge">{visiblePoints.length}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="hud-search-trigger"
-                  onClick={() => setSearchOpen(true)}
-                  aria-label={lang === 'ru' ? 'Поиск по карте' : 'Search map'}
-                >
-                  <Search size={17} className="hud-search-icon" />
-                  <span className="hud-search-placeholder">
-                    {lang === 'ru'
-                      ? 'Поиск меток, авто, кодов, районов...'
-                      : 'Search markers, cars, codes, districts...'}
-                  </span>
-                  <kbd className="hud-kbd">Ctrl K</kbd>
-                </button>
-              </div>
-            )}
-
-            {/* Right: Inline Theme Switcher + Lang + Install + Live Sync/Progress */}
-            <div className="desktop-cmd-right">
-              {pwa.canPrompt && (
-                <button
-                  type="button"
-                  className="hud-install-pill"
-                  onClick={() => void pwa.install()}
-                  title={lang === 'ru' ? 'Установить как приложение на ПК' : 'Install as Desktop App'}
-                >
-                  <Download size={15} />
-                  <span>{lang === 'ru' ? 'Установить' : 'Install'}</span>
-                </button>
-              )}
-
+              {/* Center: Map Filters + Wide Search (on Map tab) */}
               {activeTab === 'map' && (
-                <div className="inline-theme-pill" role="group" aria-label="Map theme">
+                <div className="desktop-cmd-center">
                   <button
                     type="button"
-                    className={theme === 'noir' ? 'active' : ''}
-                    onClick={() => setTheme('noir')}
-                    title="NOIR"
+                    className={`hud-btn-filters ${filterOpen ? 'active' : ''}`}
+                    onClick={() => setFilterOpen((v) => !v)}
+                    aria-label={lang === 'ru' ? 'Фильтры' : 'Filters'}
                   >
-                    <Contrast size={15} />
+                    <SlidersHorizontal size={18} />
+                    <span>{lang === 'ru' ? 'Фильтры' : 'Filters'}</span>
+                    <span className="hud-count-badge">{visiblePoints.length}</span>
                   </button>
+
                   <button
                     type="button"
-                    className={theme === 'night' ? 'active' : ''}
-                    onClick={() => setTheme('night')}
-                    title="NIGHT"
+                    className="hud-search-trigger"
+                    onClick={() => setSearchOpen(true)}
+                    aria-label={lang === 'ru' ? 'Поиск по карте' : 'Search map'}
                   >
-                    <Moon size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className={theme === 'day' ? 'active' : ''}
-                    onClick={() => setTheme('day')}
-                    title="DAY"
-                  >
-                    <Sun size={15} />
+                    <Search size={17} className="hud-search-icon" />
+                    <span className="hud-search-placeholder">
+                      {lang === 'ru'
+                        ? 'Поиск меток, авто, кодов, районов...'
+                        : 'Search markers, cars, codes, districts...'}
+                    </span>
+                    <kbd className="hud-kbd">Ctrl K</kbd>
                   </button>
                 </div>
               )}
 
-              <button
-                type="button"
-                className="hud-lang-pill"
-                onClick={() => setLang((l) => (l === 'ru' ? 'en' : 'ru'))}
-                title="Switch Language"
-              >
-                {lang.toUpperCase()}
-              </button>
+              {/* Right: Inline Theme Switcher + Lang + Install + Live Sync/Progress + Collapse */}
+              <div className="desktop-cmd-right">
+                {pwa.canPrompt && (
+                  <button
+                    type="button"
+                    className="hud-install-pill"
+                    onClick={() => void pwa.install()}
+                    title={lang === 'ru' ? 'Установить как приложение на ПК' : 'Install as Desktop App'}
+                  >
+                    <Download size={15} />
+                    <span>{lang === 'ru' ? 'Установить' : 'Install'}</span>
+                  </button>
+                )}
 
-              <button
-                type="button"
-                className="hud-progress-pill"
-                onClick={() => {
-                  setProgressInitialTab('sync');
-                  setProgressOpen(true);
-                }}
-                title={
-                  lang === 'ru'
-                    ? 'Синхронизация ПК ↔ Телефон и прогресс'
-                    : 'PC ↔ Phone Sync & Progress'
-                }
-              >
-                <span className={`sync-dot status-${sync.syncStatus}`} />
-                <CheckCircle2 size={17} color="#10b981" />
-                <span>
-                  {sync.collected.size} <small>/ {dataset.points.length}</small>
-                </span>
-              </button>
-            </div>
-          </header>
+                {activeTab === 'map' && (
+                  <div className="inline-theme-pill" role="group" aria-label="Map theme">
+                    <button
+                      type="button"
+                      className={theme === 'noir' ? 'active' : ''}
+                      onClick={() => setTheme('noir')}
+                      title="NOIR"
+                    >
+                      <Contrast size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className={theme === 'night' ? 'active' : ''}
+                      onClick={() => setTheme('night')}
+                      title="NIGHT"
+                    >
+                      <Moon size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className={theme === 'day' ? 'active' : ''}
+                      onClick={() => setTheme('day')}
+                      title="DAY"
+                    >
+                      <Sun size={15} />
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="hud-lang-pill"
+                  onClick={() => setLang((l) => (l === 'ru' ? 'en' : 'ru'))}
+                  title="Switch Language"
+                >
+                  {lang.toUpperCase()}
+                </button>
+
+                <button
+                  type="button"
+                  className="hud-progress-pill"
+                  onClick={() => {
+                    setProgressInitialTab('sync');
+                    setProgressOpen(true);
+                  }}
+                  title={
+                    lang === 'ru'
+                      ? 'Синхронизация ПК ↔ Телефон и прогресс'
+                      : 'PC ↔ Phone Sync & Progress'
+                  }
+                >
+                  <span className={`sync-dot status-${sync.syncStatus}`} />
+                  <CheckCircle2 size={17} color="#10b981" />
+                  <span>
+                    {sync.collected.size} <small>/ {dataset.points.length}</small>
+                  </span>
+                </button>
+
+                {activeTab === 'map' && (
+                  <button
+                    type="button"
+                    className="hud-collapse-top-btn"
+                    onClick={() => setTopMenuHidden(true)}
+                    aria-label={lang === 'ru' ? 'Спрятать верхнее меню' : 'Hide top menu'}
+                    title={lang === 'ru' ? 'Спрятать верхнее меню' : 'Hide top menu'}
+                  >
+                    <ChevronUp size={18} />
+                  </button>
+                )}
+              </div>
+            </header>
+          )
         ) : activeTab === 'map' ? (
-          mobileTopHidden ? (
+          topMenuHidden ? (
             <div className="mobile-top-reveal-row">
               <button
                 type="button"
                 className="mobile-top-reveal-pill"
-                onClick={() => setMobileTopHidden(false)}
+                onClick={() => setTopMenuHidden(false)}
                 aria-label={lang === 'ru' ? 'Показать верхнее меню' : 'Show top menu'}
               >
                 <ChevronDown size={17} />
@@ -907,7 +943,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="hud-collapse-top-btn"
-                onClick={() => setMobileTopHidden(true)}
+                onClick={() => setTopMenuHidden(true)}
                 aria-label={lang === 'ru' ? 'Спрятать верхнее меню' : 'Hide top menu'}
                 title={lang === 'ru' ? 'Спрятать верхнее меню' : 'Hide top menu'}
               >
@@ -945,8 +981,8 @@ export const App: React.FC = () => {
           </header>
         )}
 
-        {/* Full-Width Drag & Wheel Scrollable Quick Presets (All 12!) */}
-        {activeTab === 'map' && (!isMobile || !mobileTopHidden) && (
+        {/* Full-Width Drag & Wheel Scrollable Quick Presets */}
+        {activeTab === 'map' && !topMenuHidden && (
           <HorizontalScroller
             className={`quick-chips-scroller ${isMobile ? 'mobile-bleed' : ''}`}
             trackClassName="quick-chips-strip"
@@ -971,7 +1007,7 @@ export const App: React.FC = () => {
                       style={{ backgroundColor: chip.accent }}
                     />
                   )}
-                  <span>{lang === 'ru' ? chip.ru : chip.en}</span>
+                  <span>{formatPresetLabel(chip, dataset, lang)}</span>
                 </button>
               );
             })}
@@ -1030,7 +1066,7 @@ export const App: React.FC = () => {
           className={`thumb-fab-stack ${fabElevated ? 'elevated' : ''} ui-overlay`}
           aria-label="Map controls"
         >
-          {(!isMobile || !mobileSideHidden) && (
+          {!sideMenuHidden && (
             <>
               <button
                 type="button"
@@ -1045,22 +1081,6 @@ export const App: React.FC = () => {
               >
                 <Layers size={20} />
               </button>
-
-              {!isMobile && (
-                <button
-                  type="button"
-                  className={`fab-btn ${filters.hideAllTemp ? 'warn' : ''}`}
-                  onClick={() => handleUpdateFilter({ hideAllTemp: !filters.hideAllTemp })}
-                  title={
-                    lang === 'ru'
-                      ? 'Временно скрыть / показать все метки'
-                      : 'Toggle markers visibility'
-                  }
-                  aria-label="Toggle pins"
-                >
-                  {filters.hideAllTemp ? <EyeOff size={20} /> : <Eye size={20} />}
-                </button>
-              )}
 
               <button
                 type="button"
@@ -1118,50 +1138,52 @@ export const App: React.FC = () => {
             </>
           )}
 
-          {/* On mobile: "Hide pins" is ALWAYS visible + button to expand/collapse the side stack */}
-          {isMobile && (
-            <>
-              <button
-                type="button"
-                className={`fab-btn ${filters.hideAllTemp ? 'warn' : ''}`}
-                onClick={() => handleUpdateFilter({ hideAllTemp: !filters.hideAllTemp })}
-                title={
-                  lang === 'ru'
-                    ? 'Временно скрыть / показать все метки'
-                    : 'Toggle markers visibility'
-                }
-                aria-label="Toggle pins"
-              >
-                {filters.hideAllTemp ? <EyeOff size={20} /> : <Eye size={20} />}
-              </button>
+          {/* Always-visible pinned pair on both Desktop & Mobile */}
+          <button
+            type="button"
+            className={`fab-btn ${filters.hideAllTemp ? 'warn' : ''}`}
+            onClick={() => handleUpdateFilter({ hideAllTemp: !filters.hideAllTemp })}
+            title={
+              lang === 'ru'
+                ? 'Временно скрыть / показать все метки'
+                : 'Toggle markers visibility'
+            }
+            aria-label="Toggle pins"
+          >
+            {filters.hideAllTemp ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
 
-              <button
-                type="button"
-                className={`fab-btn side-toggle-btn ${mobileSideHidden ? 'collapsed' : 'active'}`}
-                onClick={() => setMobileSideHidden((v) => !v)}
-                aria-label={
-                  mobileSideHidden
-                    ? lang === 'ru'
-                      ? 'Открыть боковое меню'
-                      : 'Open side menu'
-                    : lang === 'ru'
-                      ? 'Свернуть боковое меню'
-                      : 'Collapse side menu'
-                }
-                title={
-                  mobileSideHidden
-                    ? lang === 'ru'
-                      ? 'Открыть боковое меню'
-                      : 'Open side menu'
-                    : lang === 'ru'
-                      ? 'Свернуть боковое меню'
-                      : 'Collapse side menu'
-                }
-              >
-                {mobileSideHidden ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            className={`fab-btn side-toggle-btn ${sideMenuHidden ? 'collapsed' : 'active'}`}
+            onClick={() =>
+              setSideMenuHidden((v) => {
+                const next = !v;
+                if (next) setLayersOpen(false);
+                return next;
+              })
+            }
+            aria-label={
+              sideMenuHidden
+                ? lang === 'ru'
+                  ? 'Открыть боковое меню'
+                  : 'Open side menu'
+                : lang === 'ru'
+                  ? 'Свернуть боковое меню'
+                  : 'Collapse side menu'
+            }
+            title={
+              sideMenuHidden
+                ? lang === 'ru'
+                  ? 'Открыть боковое меню'
+                  : 'Open side menu'
+                : lang === 'ru'
+                  ? 'Свернуть боковое меню'
+                  : 'Collapse side menu'
+            }
+          >
+            {sideMenuHidden ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+          </button>
         </div>
       )}
 

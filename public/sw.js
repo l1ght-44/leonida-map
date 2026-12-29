@@ -1,9 +1,10 @@
-const CACHE_NAME = 'leonida-pwa-v2';
+const CACHE_NAME = 'leonida-pwa-v3';
 
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './extra-markers.json',
   './icon-192.png',
   './icon-512.png',
   './icon.svg',

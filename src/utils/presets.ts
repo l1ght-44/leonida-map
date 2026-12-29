@@ -1,4 +1,4 @@
-import { FilterState, NormalizedDataset } from '../types/map';
+import { FilterState, Lang, NormalizedDataset } from '../types/map';
 
 export interface PresetDef {
   id: string;
@@ -10,17 +10,55 @@ export interface PresetDef {
 export const PRESETS: PresetDef[] = [
   { id: 'essentials', ru: '★ Главное', en: '★ Essentials', accent: '#f59e0b' },
   { id: 'exclusives', ru: 'Топ-45 Авто/Мото', en: 'Top-45 Vehicles', accent: '#38bdf8' },
-  { id: 'events', ru: 'События (204)', en: 'Events (204)', accent: '#ef4444' },
-  { id: 'eggs', ru: 'Пасхалки (83)', en: 'Easter Eggs (83)', accent: '#f8fafc' },
-  { id: 'interiors', ru: 'Помещения (1 304)', en: 'Interiors (1,304)', accent: '#ec4899' },
+  { id: 'events', ru: 'События', en: 'Events', accent: '#ef4444' },
+  { id: 'eggs', ru: 'Пасхалки', en: 'Easter Eggs', accent: '#f8fafc' },
+  { id: 'interiors', ru: 'Помещения', en: 'Interiors', accent: '#ec4899' },
+  { id: 'city', ru: 'Город и службы', en: 'City & Services', accent: '#38bdf8' },
   { id: 'cards', ru: 'Карточки', en: 'Cards', accent: '#74c0fc' },
   { id: 'collectibles', ru: 'Коллекционки', en: 'Collectibles', accent: '#69db7c' },
   { id: 'vehicles', ru: 'Все Авто (274)', en: 'All Vehicles (274)', accent: '#ffd43b' },
-  { id: 'stunts', ru: 'Трюки (397)', en: 'Stunts (397)', accent: '#b197fc' },
+  { id: 'stunts', ru: 'Трюки', en: 'Stunts', accent: '#b197fc' },
   { id: 'robberies', ru: 'Ограбления', en: 'Robberies', accent: '#ffaa3b' },
-  { id: 'all', ru: 'Всё (6 131)', en: 'All (6,131)', accent: '#10b981' },
+  { id: 'all', ru: 'Всё', en: 'All', accent: '#10b981' },
   { id: 'none', ru: 'Скрыть всё', en: 'Hide All' },
 ];
+
+export function formatPresetLabel(
+  preset: PresetDef,
+  dataset: NormalizedDataset,
+  lang: Lang,
+): string {
+  const locale = lang === 'ru' ? 'ru-RU' : 'en-US';
+  switch (preset.id) {
+    case 'events': {
+      const cnt = dataset.categoryMap.get(10279)?.count ?? 0;
+      return `${lang === 'ru' ? 'События' : 'Events'} (${cnt.toLocaleString(locale)})`;
+    }
+    case 'eggs': {
+      const cnt = dataset.categoryMap.get(10362)?.count ?? 0;
+      return `${lang === 'ru' ? 'Пасхалки' : 'Easter Eggs'} (${cnt.toLocaleString(locale)})`;
+    }
+    case 'interiors': {
+      const cnt = [99101, 99102, 99103, 99104].reduce(
+        (sum, id) => sum + (dataset.categoryMap.get(id)?.count ?? 0),
+        0,
+      );
+      return `${lang === 'ru' ? 'Помещения' : 'Interiors'} (${cnt.toLocaleString(locale)})`;
+    }
+    case 'city': {
+      const cnt = dataset.groups.find((g) => g.id === 99004)?.totalCount ?? 0;
+      return `${lang === 'ru' ? 'Город' : 'City'} (${cnt.toLocaleString(locale)})`;
+    }
+    case 'stunts': {
+      const cnt = dataset.groups.find((g) => g.id === 27127)?.totalCount ?? 0;
+      return `${lang === 'ru' ? 'Трюки' : 'Stunts'} (${cnt.toLocaleString(locale)})`;
+    }
+    case 'all':
+      return `${lang === 'ru' ? 'Всё' : 'All'} (${dataset.points.length.toLocaleString(locale)})`;
+    default:
+      return lang === 'ru' ? preset.ru : preset.en;
+  }
+}
 
 interface PresetPayload {
   cats: number[];
@@ -57,6 +95,14 @@ function getPresetPayload(presetId: string, dataset: NormalizedDataset): PresetP
       cats.push(99101, 99102, 99103, 99104);
       break;
 
+    case 'city': {
+      const cityGroup = dataset.groups.find((g) => g.id === 99004);
+      if (cityGroup) {
+        cityGroup.categories.forEach((c) => cats.push(c.id));
+      }
+      break;
+    }
+
     case 'cards':
       for (const g of dataset.groups) {
         const gEn = g.en.toLowerCase();
@@ -75,7 +121,9 @@ function getPresetPayload(presetId: string, dataset: NormalizedDataset): PresetP
     case 'collectibles':
       for (const g of dataset.groups) {
         if (/collectible|waink|ahol|treasure|exploration/i.test(g.en)) {
-          g.categories.forEach((c) => cats.push(c.id));
+          g.categories.forEach((c) => {
+            if (c.id !== 900044) cats.push(c.id);
+          });
         }
       }
       break;

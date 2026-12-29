@@ -19,6 +19,7 @@ const TILES_BASE =
 export const ASSETS = {
   mapDataJson: `${DATA_ORIGIN}/gta6/map-data.json`,
   vehiclesJson: `${DATA_ORIGIN}/gta6/vehicles-catalog.json`,
+  extraMarkersJson: './extra-markers.json',
   atlasWebp: `${DATA_ORIGIN}/gta6/atlas.webp`,
   baseNightWebp: `${DATA_ORIGIN}/gta6/base-night.webp`,
   baseDayWebp: `${DATA_ORIGIN}/gta6/base-day.webp`,

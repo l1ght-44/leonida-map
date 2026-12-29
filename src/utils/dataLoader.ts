@@ -3,6 +3,7 @@ import {
   CatalogVehicleEntry,
   CategoryMeta,
   CustomPin,
+  ExtraMarkersData,
   GarageCodeEntry,
   GroupMeta,
   MapPoint,
@@ -42,9 +43,12 @@ function stripMarkdown(text: string): string {
 }
 
 export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
-  const [mapRes, vehRes] = await Promise.all([
+  const [mapRes, vehRes, extraData] = await Promise.all([
     fetch(ASSETS.mapDataJson),
     fetch(ASSETS.vehiclesJson),
+    fetch(ASSETS.extraMarkersJson)
+      .then((r) => (r.ok ? (r.json() as Promise<ExtraMarkersData>) : null))
+      .catch(() => null),
   ]);
 
   if (!mapRes.ok) {
@@ -56,6 +60,42 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
 
   const rawMap: RawMapData = await mapRes.json();
   const rawVeh: RawVehiclesCatalog = await vehRes.json();
+
+  // Merge supplementary static extra-markers.json (works on both localhost & GitHub Pages)
+  const mergedGroups = rawMap.groups.map((g) => ({
+    ...g,
+    categories: [...g.categories],
+  }));
+  let mergedMarkers = rawMap.markers;
+
+  if (extraData && Array.isArray(extraData.markers)) {
+    const existingGroupIds = new Set(mergedGroups.map((g) => g.id));
+    if (Array.isArray(extraData.newGroups) && extraData.newGroups.length > 0) {
+      const insertAfterIdx = mergedGroups.findIndex((g) => g.id === 99003);
+      const insertAt = insertAfterIdx >= 0 ? insertAfterIdx + 1 : 0;
+      const toInsert = extraData.newGroups
+        .filter((g) => !existingGroupIds.has(g.id))
+        .map((g) => ({ ...g, categories: [...g.categories] }));
+      mergedGroups.splice(insertAt, 0, ...toInsert);
+      for (const g of toInsert) existingGroupIds.add(g.id);
+    }
+
+    if (Array.isArray(extraData.appendCategories)) {
+      const groupById = new Map(mergedGroups.map((g) => [g.id, g]));
+      for (const ac of extraData.appendCategories) {
+        const grp = groupById.get(ac.groupId);
+        if (grp && !grp.categories.some((c) => c.id === ac.category.id)) {
+          grp.categories.push(ac.category);
+        }
+      }
+    }
+
+    const existingMarkerIds = new Set(rawMap.markers.map((m) => m[0]));
+    const extraFiltered = extraData.markers.filter((m) => !existingMarkerIds.has(m[0]));
+    if (extraFiltered.length > 0) {
+      mergedMarkers = [...rawMap.markers, ...extraFiltered];
+    }
+  }
 
   const vehicleBySlug = new Map<string, RawVehicle>();
   const standoutByMarkerId = new Map<number, RawVehicle>();
@@ -73,7 +113,7 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
 
   // Count markers per category first
   const catCounts = new Map<number, number>();
-  for (const m of rawMap.markers) {
+  for (const m of mergedMarkers) {
     catCounts.set(m[1], (catCounts.get(m[1]) ?? 0) + 1);
   }
 
@@ -81,7 +121,7 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
   const groups: GroupMeta[] = [];
   const allCategoryIds: number[] = [];
 
-  for (const g of rawMap.groups) {
+  for (const g of mergedGroups) {
     let groupTotal = 0;
     const cats: CategoryMeta[] = [];
     const groupColor = g.color.startsWith('#') ? g.color : `#${g.color}`;
@@ -116,8 +156,8 @@ export async function loadLeonidaDataset(): Promise<NormalizedDataset> {
   const points: MapPoint[] = [];
   const pointByUid = new Map<string, MapPoint>();
 
-  // 1. Standard markers (6,076)
-  for (const m of rawMap.markers) {
+  // 1. Standard + extra merged markers
+  for (const m of mergedMarkers) {
     const [id, catId, lat, lng, titleEn, titleRu, descEn, descRu, vehicleSlug] = m;
     const cat = categoryMap.get(catId);
     const linkedVeh =

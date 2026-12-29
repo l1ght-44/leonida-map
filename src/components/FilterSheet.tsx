@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-react';
 import { FilterState, Lang, NormalizedDataset } from '../types/map';
-import { PRESETS } from '../utils/presets';
+import { PRESETS, formatPresetLabel } from '../utils/presets';
 import { AtlasIcon } from './AtlasIcon';
 
 interface FilterSheetProps {
@@ -106,7 +106,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
                   }
                   onClick={() => onApplyPreset(pr.id)}
                 >
-                  {lang === 'ru' ? pr.ru : pr.en}
+                  {formatPresetLabel(pr, dataset, lang)}
                 </button>
               );
             })}
